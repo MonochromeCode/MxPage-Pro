@@ -1,15 +1,13 @@
 import { providerCredentialFingerprint } from "@/lib/services/provider-runtime";
 import { callText } from "@/lib/ai/text-transport";
 import { parseBase64DataUrl } from "@/lib/utils/image-data-url";
-import { textEndpoint, normalizeOpenAiBaseUrl, type TextSettings } from "@/lib/ai/text-protocol";
+import { normalizeOpenAiBaseUrl, type TextSettings } from "@/lib/ai/text-protocol";
 import { resolveImageModel, resolveImageProtocol, type ImageSettings } from "@/lib/ai/image-protocol";
 import { generateEvoLinkImage } from "./evolink-image";
 import { closeAiDallEProfile } from "../closeai-catalog";
-import { z } from "zod";
 
 import type {
   AiMonitorContext,
-  ChatMessage,
   ImageEditRequest,
   ImageGenerationRequest,
   ImageGenerationResult,
@@ -46,14 +44,6 @@ function baseUrlFromRequestUrl(url: string, path: string) {
 
 function shouldRetryWithVersionedBase(status: number, body: string) {
   return status === 404 || status === 405 || /not found|no route|cannot\s+(get|post)|unsupported endpoint/i.test(body);
-}
-
-function isGeminiImageModel(model: string) {
-  return /gemini.*image|nano-banana|banana/i.test(model);
-}
-
-function isOpenAiGptImageModel(model: string) {
-  return /(?:^|[-_\s])gpt[-_\s]?image(?:[-_\s]?(?:\d+(?:\.\d+)?|mini))?|chatgpt-image/i.test(model);
 }
 
 function deriveGoogleBaseUrl(baseUrl: string) {
@@ -145,45 +135,6 @@ async function validateDallE2Edit(image: string, mask?: string) {
   }
 }
 
-function extractTextContent(payload: unknown) {
-  const message = (payload as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
-
-  if (typeof message === "string") {
-    return message;
-  }
-
-  if (Array.isArray(message)) {
-    return message
-      .map((entry) =>
-        typeof entry === "object" && entry && "text" in entry ? String(entry.text ?? "") : "",
-      )
-      .join("\n")
-      .trim();
-  }
-
-  return "";
-}
-
-function parseJsonBlock(raw: string) {
-  const direct = raw.trim();
-  if (direct.startsWith("{") || direct.startsWith("[")) {
-    return direct;
-  }
-
-  const fencedMatch = direct.match(/```json([\s\S]*?)```/i) || direct.match(/```([\s\S]*?)```/i);
-  if (fencedMatch?.[1]) {
-    return fencedMatch[1].trim();
-  }
-
-  const firstBrace = direct.indexOf("{");
-  const lastBrace = direct.lastIndexOf("}");
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return direct.slice(firstBrace, lastBrace + 1);
-  }
-
-  return direct;
-}
-
 function tryParseJsonBody(body: RequestInit["body"]) {
   if (typeof body !== "string") {
     return null;
@@ -228,52 +179,6 @@ function readMonitorContext(input?: AiMonitorContext) {
   };
 }
 
-function tryParseStructuredPayload<T>(raw: string, schema: z.ZodType<T>) {
-  const parsedJson = JSON.parse(parseJsonBlock(raw));
-  return schema.parse(parsedJson);
-}
-
-function isUnsupportedTemperatureError(error: unknown) {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  return /temperature/i.test(error.message) && /unsupported|does not support|only the default|unsupported_value/i.test(error.message);
-}
-
-function omitTemperature<T extends Record<string, unknown>>(body: T) {
-  const { temperature: _temperature, ...rest } = body;
-  return rest;
-}
-
-function shouldOmitTemperatureForModel(model: string) {
-  return /^gpt-5/i.test(model);
-}
-
-function withOptionalTemperature<T extends Record<string, unknown>>(model: string, body: T, temperature: number) {
-  return shouldOmitTemperatureForModel(model) ? body : { ...body, temperature };
-}
-
-function buildMessages(input: TextRequest | StructuredRequest<unknown>): ChatMessage[] {
-  const content: ChatMessage["content"] =
-    input.images?.length
-      ? [
-          { type: "text", text: input.userPrompt },
-          ...input.images.map((url) => ({
-            type: "image_url" as const,
-            image_url: { url },
-          })),
-        ]
-      : input.userPrompt;
-
-  const messages: ChatMessage[] = [];
-  if (input.systemPrompt) {
-    messages.push({ role: "system", content: input.systemPrompt });
-  }
-  messages.push({ role: "user", content });
-  return messages;
-}
-
 function extractImageResult(payload: {
   data?: Array<{ url?: string; b64_json?: string; revised_prompt?: string }>;
 }): ImageGenerationResult {
@@ -304,40 +209,6 @@ function extractGoogleImageResult(payload: any): ImageGenerationResult {
   }
 
   throw new Error("Google image generation returned no inline image data.");
-}
-
-function toImageRefs(images: string[]) {
-  return images.map((imageUrl) => ({
-    image_url: imageUrl,
-  }));
-}
-
-function toMaskRef(mask: string) {
-  return {
-    image_url: mask,
-  };
-}
-
-function classifyProbeResult(status: number, body: string) {
-  if (/model.+does not exist|does not exist|invalid_value.+model|param.+model|unsupported model/i.test(body)) {
-    return "unavailable" as const;
-  }
-  if (/no available endpoint|not found|404/i.test(body) || status === 404) {
-    return "unavailable" as const;
-  }
-  if (status === 429 || /限流|rate limit/i.test(body)) {
-    return "rate_limited" as const;
-  }
-  if (/invalid value.+size|supported values|images\[0\]|unknown parameter|invalid type|aspectratio/i.test(body)) {
-    return "available" as const;
-  }
-  if (status === 401 || status === 403) {
-    return "unknown" as const;
-  }
-  if (status === 400 || status === 200) {
-    return "available" as const;
-  }
-  return "unknown" as const;
 }
 
 export class OpenAICompatibleAdapter implements ProviderAdapter {
@@ -478,13 +349,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     timeoutMs?: number,
     monitor?: AiMonitorContext,
     options?: {
-      suppressUsageLog?: boolean;
       singleAttempt?: boolean;
     },
   ) {
     const urls = this.buildRequestUrls(path);
-    if (urls.length === 1 || options?.suppressUsageLog || options?.singleAttempt) {
-      const response = await this.fetchRaw(urls[0], init, undefined, timeoutMs, monitor, options);
+    if (urls.length === 1 || options?.singleAttempt) {
+      const response = await this.fetchRaw(urls[0], init, undefined, timeoutMs, monitor);
       this.rememberCompatibleBaseUrl(urls[0], path, response);
       return response;
     }
@@ -600,22 +470,6 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     return finalResponse;
   }
 
-  private async requestJson<T>(
-    path: string,
-    init?: RequestInit,
-    timeoutMs?: number,
-    monitor?: AiMonitorContext,
-    options?: { suppressUsageLog?: boolean },
-  ) {
-    const response = await this.requestRaw(path, init, timeoutMs, monitor, options);
-
-    if (!response.ok) {
-      throw new Error(`Provider request failed (${response.status}): ${response.body}`);
-    }
-
-    return JSON.parse(response.body) as T;
-  }
-
   private async requestGoogleJson<T>(
     path: string,
     body: unknown,
@@ -709,7 +563,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         ...readMonitorContext(monitor),
         category: inferCategory(finalSuccess.url, typeof body === "object" ? (body as Record<string, unknown>) : null),
         statusCode: finalSuccess.status,
-        durationMs: collapsedAttempts.reduce((sum, item, index) => sum + (index === collapsedAttempts.length - 1 ? finalSuccess.durationMs : 0), 0) || finalSuccess.durationMs,
+        durationMs: finalSuccess.durationMs,
         success: true,
         requestBytes: Buffer.byteLength(requestBody),
         responseBytes: Buffer.byteLength(finalSuccess.body),
@@ -750,147 +604,6 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     });
 
     throw new Error(`Google protocol request failed: ${errorSummary}`);
-  }
-
-  private async probeGeminiImageSupport(model: string) {
-    const tinyTransparentPixel =
-      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pW4xQAAAABJRU5ErkJggg==";
-
-    const generationBody = {
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: "Generate a simple colored square." }],
-        },
-      ],
-      generationConfig: {
-        responseModalities: ["TEXT", "IMAGE"],
-        candidateCount: 1,
-        imageConfig: {
-          aspectRatio: "1:1",
-        },
-      },
-    };
-
-    const editBody = {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: "Edit this image slightly and keep the same subject." },
-            { inlineData: dataUrlToInlineData(tinyTransparentPixel) },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseModalities: ["TEXT", "IMAGE"],
-        candidateCount: 1,
-        imageConfig: {
-          aspectRatio: "1:1",
-        },
-      },
-    };
-
-    const generationProbe = await this.fetchRaw(
-      `${deriveGoogleBaseUrl(this.baseUrl)}/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        body: JSON.stringify(generationBody),
-      },
-      {
-        "x-goog-api-key": this.apiKey,
-      },
-      5000,
-      undefined,
-      {
-        suppressUsageLog: true,
-      },
-    );
-
-    const editProbe = await this.fetchRaw(
-      `${deriveGoogleBaseUrl(this.baseUrl)}/v1beta/models/${model}:generateContent`,
-      {
-        method: "POST",
-        body: JSON.stringify(editBody),
-      },
-      {
-        "x-goog-api-key": this.apiKey,
-      },
-      5000,
-      undefined,
-      {
-        suppressUsageLog: true,
-      },
-    );
-
-    return {
-      imageGeneration: classifyProbeResult(generationProbe.status, generationProbe.body),
-      imageEdit: classifyProbeResult(editProbe.status, editProbe.body),
-      note: [generationProbe.body, editProbe.body].filter(Boolean).join(" | ").slice(0, 1000),
-    };
-  }
-
-  private async probeOpenAiGptImageSupport(model: string) {
-    const tinyTransparentPixel =
-      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pW4xQAAAABJRU5ErkJggg==";
-
-    const generationProbe = await this.requestRaw(
-      "/images/generations",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          model,
-          prompt: "probe",
-          size: "1024x1024",
-        }),
-      },
-      5000,
-      undefined,
-      {
-        suppressUsageLog: true,
-      },
-    );
-
-    let editProbe;
-    try {
-      const form = new FormData();
-      form.append("model", model);
-      form.append("prompt", "probe");
-      form.append("size", "1024x1024");
-      form.append("image", dataUrlToBlob(tinyTransparentPixel), "probe.png");
-
-      editProbe = await this.requestRaw(
-        "/images/edits",
-        {
-          method: "POST",
-          body: form,
-        },
-        5000,
-        undefined,
-        {
-          suppressUsageLog: true,
-        },
-      );
-    } catch (error) {
-      editProbe = {
-        status: 0,
-        body: error instanceof Error ? error.message : "Unknown multipart image edit probe error",
-      };
-    }
-
-    return {
-      imageGeneration: classifyProbeResult(generationProbe.status, generationProbe.body),
-      imageEdit: classifyProbeResult(editProbe.status, editProbe.body),
-      note: [generationProbe.body, editProbe.body].filter(Boolean).join(" | ").slice(0, 1000),
-    };
-  }
-
-  async probeImageEndpointSupport(model: string) {
-    return {
-      imageGeneration: "unknown" as const,
-      imageEdit: "unknown" as const,
-      note: `已跳过 ${model} 的真实图像接口探测，避免在校验/发现阶段消耗图像额度。`,
-    };
   }
 
   async testConnection() {

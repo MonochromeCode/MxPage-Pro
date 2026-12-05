@@ -40,13 +40,13 @@ Built for e-commerce operators, cross-border sellers, designers and self-hosting
 | Translate existing product images | Image translation | Translated images and original/result comparison |
 | Xiaohongshu / RED content | Xiaohongshu workspace | 1–8 portrait images, title, caption and hashtags |
 
-New product detail generation uses the **bounded V5 workflow**; existing V4 tasks keep their recovery behavior. The separate Agent workspace has been removed. Source changes may not be included in published desktop archives; check the matching release notes.
+New product detail generation uses the **bounded V5 workflow**; existing V4 tasks keep their recovery behavior. Source changes may not be included in published desktop archives; check the matching release notes.
 
 Historical V4 runs retain `detail-page-patterns-v1` and approved prompts. V5 freezes its own industry rules, research modules, prompt versions and local layouts in the existing JSON checkpoints without a database migration.
 
 ## Features
 
-Reliability improvements separate failures, uncertain outcomes and pending upstream queries. New single-image/edit/RED operations retain query-only recovery information; documented capabilities constrain UI options while unknown providers retain compatibility.  Recent logs use bounded tail reads and idle pages poll less often. See [scope and acceptance](docs/optimization-acceptance.md). Automated regression uses mocks. Separately authorized CloseAI and EvoLink live checks cover single-product and batch detail images, editing, whole-set and standalone translation, RED posts and Agent file exports; exact models and limits are documented in the [live acceptance record](docs/provider-live-acceptance.md).
+Reliability improvements separate failures, uncertain outcomes and pending upstream queries. New single-image/edit/RED operations retain query-only recovery information; documented capabilities constrain UI options while unknown providers retain compatibility.  Recent logs use bounded tail reads and idle pages poll less often. See [scope and acceptance](docs/optimization-acceptance.md). Automated regression uses mocks. Separately authorized CloseAI and EvoLink live checks cover single-product and batch detail images, editing, whole-set and standalone translation, and RED posts; exact models and limits are documented in the [live acceptance record](docs/provider-live-acceptance.md).
 
 Text/vision automatically support Responses, Chat Completions, Anthropic Messages and native Gemini. Images retain standard Images and existing Gemini routes, with documented EvoLink parameter contracts for GPT Image, Seedream, Nano Banana, Qwen Image and other families. Successful routes take priority; per-model protocols and contracts survive task snapshots and catalog refreshes. Detail/translation checkpoints retain upstream task IDs; resuming pending jobs only queries existing results. Business failures never trigger protocol switching or resubmission. Specialized operations and undocumented private APIs have explicit limits; see [compatibility](docs/provider-compatibility.md). Automated verification uses mock providers; separate live checks cover only the models and operations in the [acceptance record](docs/provider-live-acceptance.md).
 
@@ -59,7 +59,7 @@ Desktop drivers are integrated but control defaults to off. Windows input/save a
 - Sequential confirmation dialogs: concrete suggested answers plus custom input. Suggestions require selection; unknown dimensions are not silently treated as measured facts.
 - First hero image precedes the rest; image concurrency is capped at two.
 - Phone mockup preview, per-image editing/version history, ZIP and stitched detail-page exports.
-- Independent fixed-prompt translation: single images, multiple images, folders, multiple languages and source/result comparison. Submission opens a dedicated progress and preview page; each image set saves one result project per language, without an extra source-only project. IndexedDB upload checkpoints survive refresh; stable request IDs prevent duplicate projects and uploads after lost responses. Legacy duplicate source-only uploads are hidden from work lists while their files and comparison sources remain intact. No product-planning Agent.
+- Independent fixed-prompt translation: single images, multiple images, folders, multiple languages and source/result comparison. Submission opens a dedicated progress and preview page; each image set saves one result project per language, without an extra source-only project. IndexedDB upload checkpoints survive refresh; stable request IDs prevent duplicate projects and uploads after lost responses. Legacy duplicate source-only uploads are hidden from work lists while their files and comparison sources remain intact.
 - Shared task queue, stage/per-image timing, API cost and stability charts, CNY estimates with editable conversion.
 - Local avatar/profile, rolling 12-month usage heatmap, model settings and appearance.
 
@@ -136,7 +136,7 @@ Business operations such as product recognition also report missing browser cred
 
 Catalog-listed Gemini Image / Nano Banana models support editing with images and instructions, making them available for editing and translation. This does not imply mask support. Detection preserves original provider IDs and never invents missing catalog entries.
 
-Xiaohongshu tasks resolve 1–8 portrait cards independently (five by default). Chinese briefs accept counts using either “张” or “页”; references to the first or last page do not change the total. Start errors remain visible so the same project can continue after correction. Captions, titles and hashtags survive checkpoints.
+Xiaohongshu tasks resolve 1–8 portrait cards independently (five by default). Chinese briefs accept counts using either “张” or “页”; references to the first or last page do not change the total. Start errors remain visible so the same project can continue after correction. If a model request has an uncertain outcome, review its API call history and explicitly approve a retry from the task page. Captions, titles and hashtags survive checkpoints.
 
 New Xiaohongshu tasks include five layout prompt presets: editorial infographics, dark system magazines, photographic lifestyle magazines, whitespace handbooks and warm line-art stories. The planner selects by topic while respecting explicit user preferences. Planning controls content density; art direction sets a shared palette, typography and margins with distinct cover, process and comparison layouts, without extra model calls. Rules are saved with each task; existing tasks retain their original prompts. Results use a thumbnail overview and a full-image gallery with arrow-key navigation, thumbnail jumps, original-size viewing, individual downloads and ZIP export.
 
@@ -150,7 +150,7 @@ Model credits and fees are separate. Discovering a model does not verify every i
 
 Either hero or detail image counts can be zero to generate only the other type; they cannot both be zero. Single-product and batch tasks share this validation, and saving, reopening or regenerating preserves zero.
 
-## Workflow and recovery
+## Historical V4 workflow and recovery
 
 ```text
 PREPARE → PLAN → WAITING_INPUT (if needed) → ART_DIRECTION
@@ -159,7 +159,7 @@ PREPARE → PLAN → WAITING_INPUT (if needed) → ART_DIRECTION
         → COMPLETED / PARTIAL / FAILED
 ```
 
-New single-product and batch detail tasks pause after storyboarding. All complete image prompts are expanded on one page for editing, with a shared save and approval action to begin generation. Saved edits survive refresh and resume; duplicate approvals do not dispatch images again. Older tasks and XHS keep their existing flow. Approved prompts override the original visual direction and visible copy during generation.
+V4 detail tasks pause after storyboarding. All complete image prompts are available on one page for editing, with a shared save and approval action to begin generation. Saved edits survive refresh and resume. Duplicate approvals do not dispatch images again. Approved prompts override the original visual direction and visible copy during generation.
 
 Resume reuses completed plans, storyboards and assets. Request IDs are persisted before dispatch; heartbeat leases guard writes. Stop prevents new dispatches while issued requests drain and retain results.
 
@@ -208,7 +208,7 @@ Yes. Detail tasks accept 0–10 hero images and 0–20 detail images, with at le
 
 Configure an endpoint and your existing API key, discover models, then choose a saved provider and model separately for text, vision, image generation and editing. Each browser remembers its provider choices. Choose the current service to follow future switches. For an existing provider, save its browser key independently of model discovery. Text/vision support automatic Responses, Chat Completions, Anthropic Messages and Gemini compatibility. Images use standard Images, Gemini or documented EvoLink async contracts. A provider's pricing catalog does not prove access for your key. See [compatibility limits](docs/provider-compatibility.md) and the separate [live acceptance scope](docs/provider-live-acceptance.md).
 
-Provider settings list every saved connection. Use Add above the list to create a provider, or Edit on a card to open its settings. Check one provider or all providers to see whether each key can read its model catalog and how many models it returns.
+Provider settings list every saved connection. Use Add above the list to create a provider, or Edit on a card to open its settings. Use Delete on a card and confirm to remove its model configuration and the key saved in this browser. Check one provider or all providers to see whether each key can read its model catalog and how many models it returns.
 
 ### Does image translation rerun product planning?
 
@@ -224,7 +224,7 @@ No. Projects and the database can stay local, but model requests send the needed
 
 ### Does it publish to marketplaces or control my desktop?
 
-Platform presets produce images and copy; they do not publish to seller accounts. The separate Agent workspace and desktop control have been removed.
+Platform presets produce images and copy; they do not publish to seller accounts.
 
 ## Develop and package
 
@@ -238,7 +238,7 @@ npm run dist:mac         # Current native architecture ZIP on macOS
 npm run smoke:desktop   # Packaged SQLite/Prisma/sharp and local HTTP routes
 ```
 
-Future runs of the [release pipeline](.github/workflows/desktop-release.yml) build and smoke-test on native Windows x64 and macOS Apple Silicon runners, publishing the EXE, DMG, both ZIPs and SHA256 sums only after all checks pass. The already-started v0.3.2 Intel Mac build follows the original pipeline; subsequent releases no longer produce Intel Mac packages. Developer data, keys and local test reports are excluded.
+Future runs of the [release pipeline](.github/workflows/desktop-release.yml) build and smoke-test on native Windows x64 and macOS Apple Silicon runners, publishing the EXE, DMG, both ZIPs and SHA256 sums only after all checks pass. Developer data, keys and local test reports are excluded.
 
 Stack: Next.js 14, React 18, TypeScript, Prisma/SQLite, OpenAI SDK and Electron. V4 is in `lib/detail-runs/`, translation in `lib/translation/`, usage/billing in `lib/monitor/`, desktop startup in `desktop/`.
 

@@ -69,21 +69,3 @@ export function buildProductAnalysisPrompt(assets: ProductAsset[]) {
     requiredJsonShape,
   ].join("\n");
 }
-
-export function buildProductAnalysisRepairPrompt(raw: string) {
-  return [
-    "You repair malformed product-analysis output into one strict JSON object.",
-    "Return JSON only. No markdown, no explanations, no extra keys.",
-    "All string values should be in Simplified Chinese when possible.",
-    "If a field is missing, infer a reasonable non-empty value from the source content.",
-    "If suggestedSectionPlan is missing or too short, create at least 6 valid sections.",
-    "If additionalInformation is missing, create a concise Chinese checklist covering size, weight/capacity/power, compatible specifications, package contents, usage constraints, and safety notes. Mark uncertain values as 待用户补充 instead of inventing exact numbers.",
-    `Valid section types: ${supportedSectionTypes}.`,
-    "",
-    "Target JSON shape:",
-    requiredJsonShape,
-    "",
-    "Source content to repair:",
-    raw,
-  ].join("\n");
-}

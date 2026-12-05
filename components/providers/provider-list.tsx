@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, PlugZap, Plus } from "lucide-react";
+import { Loader2, PlugZap, Plus, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,12 @@ type SavedProvider = {
 
 type ProbeResult = { state: "pending" | "running" | "success" | "error" | "skipped"; message: string };
 
-export function ProviderList({ providers, disabled, onSelect, onAdd }: {
+export function ProviderList({ providers, disabled, onSelect, onAdd, onDelete }: {
   providers: SavedProvider[];
   onAdd: () => void;
   disabled: boolean;
   onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
 }) {
   const [results, setResults] = useState<Record<string, ProbeResult>>({});
   const [checking, setChecking] = useState(false);
@@ -101,6 +102,10 @@ export function ProviderList({ providers, disabled, onSelect, onAdd }: {
                 <Button type="button" variant="outline" size="sm" disabled={disabled || checking} onClick={() => probe([provider])}>探测</Button>
                 <Button type="button" variant="ghost" size="sm" aria-label={`编辑 ${label}`} aria-haspopup="dialog"
                   disabled={disabled} onClick={() => onSelect(provider.id)}>编辑配置</Button>
+                <Button type="button" variant="ghost" size="sm" className="gap-2 text-destructive hover:text-destructive"
+                  aria-label={`删除 ${label}`} disabled={disabled || checking} onClick={() => onDelete(provider.id)}>
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />删除
+                </Button>
               </div>
               {result && <p role="status" className={cn("break-words text-sm", result.state === "error" ? "text-destructive" : "text-muted-foreground")}>{result.message}</p>}
             </li>

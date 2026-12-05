@@ -97,14 +97,7 @@ export type RunCheckpoint = {
   questionAssetCount?: number;
   setReview?: { passed: boolean; issues: { sectionIds: string[]; message: string }[]; assetIds: string[] };
 };
-export const RUN_ACTIVE = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL", "WAITING_IDENTITY", "WAITING_STRATEGY", "WAITING_DESIGN"];
 export function outcome(images: ImageProgress[]) {
   return images.length > 0 && images.every(i => i.state === "checked" && i.check?.passed)
     ? "COMPLETED" : "PARTIAL";
-}
-export function mayGenerate(image: ImageProgress, correction: boolean) {
-  if (image.state === "uncertain" || image.state === "generating") return false;
-  return correction
-    ? Boolean(image.assetId && image.check && !image.check.passed && image.correctionCount < 1)
-    : !image.assetId;
 }

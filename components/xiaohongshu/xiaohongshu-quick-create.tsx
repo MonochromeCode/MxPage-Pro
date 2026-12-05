@@ -10,9 +10,28 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import type { RunCheckpoint } from "@/lib/detail-runs/contracts";
+import type { V4Checkpoint } from "@/lib/detail-runs/service-v4";
 
 type Project = { id: string; name: string; description: string; modelSnapshot?: { socialPost?: { title: string; caption: string; hashtags: string[] } }; sections: XhsGallerySection[] };
-type Run = { id: string; status: string; stage: string; error?: string; checkpoint: RunCheckpoint };
+type XiaohongshuCheckpoint = RunCheckpoint & Pick<V4Checkpoint, "requests" | "lastError" | "stage">;
+type Run = { id: string; status: string; stage: string; error?: string | null; draining?: boolean; checkpoint: XiaohongshuCheckpoint };
+const retryableTextStages = ["PLAN", "ART_DIRECTION", "INPUT_SUGGESTIONS"];
+
+function needsRetryConsent(checkpoint: XiaohongshuCheckpoint) {
+  const { requests, images } = checkpoint;
+  const stage = checkpoint.lastError?.stage || checkpoint.stage;
+  const legacyUncertainText = !requests && ((stage === "PLAN" && !checkpoint.plan) || (stage === "ART_DIRECTION" && !checkpoint.artDirection));
+  const uncertainText = retryableTextStages.some(stage => {
+    const state = requests?.[stage]?.state;
+    return state === "uncertain" || state === "running";
+  });
+  const uncertainImage = images.some(image => {
+    if (image.assetId || image.correctionCount >= 1 || !["generating", "uncertain"].includes(image.state)) return false;
+    const request = requests?.[`GENERATE:${image.sectionId}`];
+    return !request?.resultSource && (!request?.upstreamTask || request.upstreamTask.status === "failed");
+  });
+  return legacyUncertainText || uncertainText || uncertainImage;
+}
 async function data(response: Response) { const body = await response.json(); if (!body.success) throw new Error(body.error?.message || "请求失败"); return body.data; }
 const post = (url: string, body: unknown = {}) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(data);
 export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?: string }) {
@@ -27,10 +46,14 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [answer, setAnswer] = useState("");
+  const [retryApprovedRunId, setRetryApprovedRunId] = useState<string | null>(null);
   const locked = useRef(false);
   const uploaded = useRef(0);
   const chooser = useRef<HTMLInputElement>(null);
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
+  const canResume = run && !active && run.status !== "COMPLETED";
+  const requiresRetryConsent = canResume ? needsRetryConsent(run.checkpoint) : false;
+  const retryApproved = !!run && retryApprovedRunId === run.id;
   useEffect(() => { if (!initialProjectId) { try { setId(localStorage.getItem("mxpage:last-xhs-project") || undefined); } catch {} } }, [initialProjectId]);
   useEffect(() => { const urls = files.map(f=>URL.createObjectURL(f)); setPreviews(urls); return ()=>urls.forEach(URL.revokeObjectURL); }, [files]);
   useEffect(() => {
@@ -65,8 +88,13 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
     if (!id || !run) return;
     await act(async ()=>{setRun(await post(`/api/projects/${id}/detail-runs/${run.id}/${action}`,body));});
   }
+  async function resume() {
+    if (!canResume || run.draining || (requiresRetryConsent && !retryApproved)) return;
+    setRetryApprovedRunId(null);
+    await control("resume", { retryUncertain: Boolean(requiresRetryConsent && retryApproved) });
+  }
   async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast.success("已复制"); } catch { toast.error("复制失败，请选择文字手动复制。"); } }
-  function reset() { setId(undefined);setProject(null);setRun(null);setFiles([]);setBrief("");setError("");setActionError("");uploaded.current=0;try{localStorage.removeItem("mxpage:last-xhs-project");}catch{} if(initialProjectId) router.replace("/xiaohongshu"); }
+  function reset() { setId(undefined);setProject(null);setRun(null);setFiles([]);setBrief("");setError("");setActionError("");setRetryApprovedRunId(null);uploaded.current=0;try{localStorage.removeItem("mxpage:last-xhs-project");}catch{} if(initialProjectId) router.replace("/xiaohongshu"); }
   const social = project?.modelSnapshot?.socialPost;
   const tags = social?.hashtags.map(t=>`#${t.replace(/^#+/,"")}`).join(" ") || "";
   return <section className="mx-auto max-w-4xl space-y-7 py-6">
@@ -80,10 +108,27 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
       <Button className="h-12 w-full" disabled={busy || !brief.trim()} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button>
     </div> : <>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-5" role="status"><div><p className="font-medium">{busy ? "正在处理…" : run?.stage || "准备创作"}</p><p className="mt-1 text-sm text-muted-foreground">已生成 {run?.checkpoint.images.filter(i=>i.assetId).length || 0} / {run?.checkpoint.images.length || "—"} 张{run?.status === "PARTIAL" ? " · 部分完成，请检查" : ""}</p></div><div className="flex gap-2">{active ? <Button disabled={busy} variant="outline" onClick={()=>control("cancel")}>停止</Button> : <><Button disabled={busy} variant="outline" onClick={reset}>再创作一篇</Button>{!run && <Button disabled={busy} onClick={start}>继续生成</Button>}{run && run.status !== "COMPLETED" && <Button disabled={busy || run.checkpoint.images.some(i=>i.state==="uncertain")} onClick={()=>control("resume")}>继续</Button>}</>}</div></div>
+      <div className="space-y-3 rounded-2xl border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="status"><p className="font-medium">{busy ? "正在处理…" : run?.stage || "准备创作"}</p><p className="mt-1 text-sm text-muted-foreground">已生成 {run?.checkpoint.images.filter(image => image.assetId).length || 0} / {run?.checkpoint.images.length || "—"} 张{run?.status === "PARTIAL" ? " · 部分完成，请检查" : ""}</p></div>
+          <div className="flex gap-2">{active ? <Button disabled={busy} variant="outline" onClick={() => control("cancel")}>停止</Button> : <>
+            <Button disabled={busy} variant="outline" onClick={reset}>再创作一篇</Button>
+            {!run && <Button disabled={busy} onClick={start}>继续生成</Button>}
+            {canResume && <Button disabled={busy || run.draining || (requiresRetryConsent && !retryApproved)} onClick={resume}>
+              {run.draining ? "等待请求收尾" : requiresRetryConsent ? "重试并继续" : "继续"}
+            </Button>}
+          </>}</div>
+        </div>
+        {run && requiresRetryConsent && <div className="space-y-2 text-sm">
+          <Link className="underline" href={`/monitor/usage?projectId=${encodeURIComponent(id)}`}>查看本任务的 API 调用记录</Link>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={retryApproved} disabled={busy || run.draining} onChange={event => setRetryApprovedRunId(event.target.checked ? run.id : null)}/>
+            重试结果未确认的请求，可能再次计费
+          </label>
+        </div>}
+      </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {run?.error && <p className="text-sm text-muted-foreground">{run.error}</p>}
-      {run?.checkpoint.images.some(i=>i.state==="uncertain") && <p className="text-sm text-muted-foreground">部分图片请求结果不确定，自动重试可能重复计费。请<Link className="underline" href={`/projects/${id}/editor`}>打开工作台检查并明确重试</Link>。</p>}
       {run?.status === "WAITING_INPUT" && <div className="space-y-3 rounded-2xl border p-5"><p className="font-medium">还需要一点信息</p>{run.checkpoint.questions?.map((q,i)=><p key={i} className="text-sm">{q.text}</p>)}<Textarea aria-label="补充信息" value={answer} onChange={e=>setAnswer(e.target.value)}/><div className="flex gap-2"><Button disabled={busy||!answer.trim()} onClick={()=>control("answers",{answer})}>回答并继续</Button>{!run.checkpoint.questions?.some(q=>q.blocking)&&<Button disabled={busy} variant="outline" onClick={()=>control("answers",{skip:true})}>按现有信息继续</Button>}<Link className="text-sm underline" href={`/projects/${id}/editor`}>补充图片</Link></div></div>}
       {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], run?.status === "RUNNING")}/>}
       {social && <div className="space-y-5 rounded-2xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={()=>copy(`${social.title}\n\n${social.caption}\n\n${tags}`)}>复制全部</Button></div><div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div><div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div><p className="text-sm text-muted-foreground">{tags}</p></div>}

@@ -131,31 +131,6 @@ export async function saveGeneratedImage(params: {
   return params.persistAsset ? params.persistAsset(data) : prisma.productAsset.create({ data });
 }
 
-export async function duplicateExportFile(params: {
-  projectId: string;
-  fileName: string;
-  sourceBuffer: Buffer;
-  mimeType: string;
-}) {
-  await ensureStorageScaffold();
-  const ext = extFromMime(params.mimeType);
-  const safeName = sanitizeFileName(`${params.fileName}.${ext}`);
-  const relativePath = path.join("exports", params.projectId, safeName);
-  await ensureDir(projectDir(params.projectId, "exports"));
-  await fs.writeFile(path.join(rootDir(), relativePath), params.sourceBuffer);
-
-  return prisma.productAsset.create({
-    data: {
-      projectId: params.projectId,
-      type: "EXPORTED",
-      filePath: relativePath,
-      fileName: safeName,
-      mimeType: params.mimeType,
-      sortOrder: 0,
-    },
-  });
-}
-
 export async function deleteAssetRecord(assetId: string) {
   const asset = await prisma.productAsset.findUnique({ where: { id: assetId } });
   if (!asset) {
@@ -178,8 +153,4 @@ export function assetPublicUrl(asset: Pick<ProductAsset, "filePath"> | null | un
 
 export async function readStorageFile(relativePath: string) {
   return fs.readFile(path.join(rootDir(), relativePath));
-}
-
-export async function statStorageFile(relativePath: string) {
-  return fs.stat(path.join(rootDir(), relativePath));
 }

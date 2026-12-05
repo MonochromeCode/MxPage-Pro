@@ -8,4 +8,3 @@ export function imageOutcome(error: unknown, receipt?: UpstreamImageTask, submit
   if (!submitted || (status >= 400 && status < 500 && status !== 408)) return "failed";
   return "uncertain";
 }
-export const imageOutcomeLabels = { pending_query: "上游任务已受理，等待查询结果", uncertain: "结果未确认，请先核对调用记录", failed: "请求已失败" };

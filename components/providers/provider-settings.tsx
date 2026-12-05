@@ -440,15 +440,16 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   }
 
   async function handleDeleteProvider() {
-    if (!deleteTargetId) return;
+    if (!deleteTargetId || loading) return;
 
     setLoading("delete");
     try {
+      await saveQueue.current;
       const response = await fetch(`/api/providers?id=${encodeURIComponent(deleteTargetId)}`, {
         method: "DELETE",
       });
       const payload = await response.json();
-      if (!payload.success) throw new Error(payload.error?.message ?? "删除历史服务失败");
+      if (!response.ok || !payload.success) throw new Error(payload.error?.message ?? "删除模型提供商失败");
       forgetProvider(deleteTargetId);
       setRoutes(readProviderRoutes());
       const active = payload.data.providers.find((item: ProviderRecord) => item.isActive);
@@ -456,9 +457,9 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
       hydrateFromProviderPayload(payload.data);
       setDeleteTargetId("");
       setEditor(null);
-      toast.success("已删除历史服务快照");
+      toast.success("已删除模型提供商");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "删除历史服务失败");
+      toast.error(error instanceof Error ? error.message : "删除模型提供商失败");
     } finally {
       setLoading(null);
     }
@@ -600,7 +601,7 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
 
           <ProviderList providers={providers} disabled={loading !== null}
             onSelect={id => { const provider = providers.find(item => item.id === id); if (provider) openEditor(provider); }}
-            onAdd={() => openEditor(null)} />
+            onAdd={() => openEditor(null)} onDelete={setDeleteTargetId} />
 
           {providers.length > 0 ? (
             <div className="space-y-4 rounded-3xl bg-muted/60 p-4">
@@ -753,13 +754,13 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
     </Dialog.Root>
     <ConfirmDialog
       open={Boolean(deleteTargetProvider)}
-      title="删除历史服务快照？"
+      title="删除模型提供商？"
       description={
         deleteTargetProvider
-          ? `将删除「${deleteTargetProvider.name}」及其模型快照记录。删除当前服务后，系统会自动切换到剩余最近更新的服务。`
+          ? `将删除「${deleteTargetProvider.name}」及其模型配置和当前浏览器中的密钥。${deleteTargetProvider.isActive && providers.length > 1 ? "系统会自动切换到剩余最近更新的服务。" : ""}使用该服务的未完成任务可能无法继续。`
           : undefined
       }
-      confirmText="删除快照"
+      confirmText="确认删除"
       destructive
       loading={loading === "delete"}
       icon={<AlertTriangle className="h-5 w-5" />}

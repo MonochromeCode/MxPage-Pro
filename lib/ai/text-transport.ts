@@ -16,8 +16,8 @@ export function buildTextRequest(input: TextCall) {
   let system = input.system;
   if (input.schema && !format) system += `\nReturn only JSON matching this JSON Schema: ${JSON.stringify(z.toJSONSchema(input.schema, { unrepresentable: "any" }))}`;
   if (["anthropic_messages", "gemini_native"].includes(settings.textProtocol)) return nativeRequest(settings.textProtocol, {
-    model: input.model, max_tokens: input.maxOutputTokens,
-    messages: [{ role: "system", content: system }, { role: "user", content: [{ type: "text", text: input.input }, ...(input.images || []).map(url => ({ type: "image_url", image_url: { url } }))] }],
+    model: input.model, maxOutputTokens: input.maxOutputTokens,
+    system, text: input.input, images: input.images,
     schema: format?.json_schema?.schema,
   });
   if (settings.textProtocol === "responses") return {
@@ -71,10 +71,9 @@ export function parseTextResponse(body: string, protocol: string) {
     if (!payload) throw new Error("Provider stream interrupted before response.completed; request outcome uncertain.");
   } else payload = JSON.parse(body);
   if (protocol === "anthropic_messages" || protocol === "gemini_native") {
-    const completion = nativeCompletion(payload, protocol);
-    const text = completion.choices[0].message.content;
+    const { text, model, usage } = nativeCompletion(payload, protocol);
     if (!text.trim()) throw new Error("Provider returned empty text or refused the request.");
-    return { text, payload: { ...payload, usage: completion.usage, model: completion.model } };
+    return { text, payload: { ...payload, usage, model } };
   }
   if (payload.error || (protocol === "responses" && payload.status && payload.status !== "completed")) throw new Error(payload.error?.message || `Provider response ${payload.status}`);
   if (protocol !== "responses" && ["length", "content_filter"].includes(payload.choices?.[0]?.finish_reason)) throw new Error("Provider returned incomplete text.");

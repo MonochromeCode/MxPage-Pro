@@ -235,8 +235,38 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     assert.equal(await db.providerConfig.count(), 4);
     assert.equal((await db.providerConfig.findFirstOrThrow({ where: { isActive: true } })).id, provider.id);
     assert.deepEqual(await readCredentials(), savedCredentials);
+
+    const removeOther = list.getByRole('button', { name: `删除 Other origin mock / ${otherProvider.baseUrl}`, exact: true });
+    const confirmDelete = page.getByRole('button', { name: '确认删除', exact: true });
+    const readBrowserConfig = () => page.evaluate(() => ({
+      keys: JSON.parse(localStorage.getItem('mxpage:provider-keys:v1')),
+      routes: JSON.parse(localStorage.getItem('mxpage:provider-routes:v1')),
+    }));
+    await removeOther.click();
+    await page.getByText(/将删除「Other origin mock」/).waitFor();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await confirmDelete.waitFor({ state: 'hidden' });
+    assert.equal(await db.providerConfig.count(), 4);
+    assert.equal((await readBrowserConfig()).routes.vision, otherProvider.id);
+
+    await removeOther.click();
+    await confirmDelete.click();
+    await removeOther.waitFor({ state: 'hidden' });
+    assert.equal(await db.providerConfig.count(), 3);
+    assert.equal(await db.modelProfile.count({ where: { providerConfigId: otherProvider.id } }), 0);
+    const browserConfig = await readBrowserConfig();
+    assert.equal(browserConfig.routes.vision, undefined);
+    assert.equal(browserConfig.keys[otherProvider.id], undefined);
+    assert.deepEqual(await readCredentials(), savedCredentials);
+
+    await list.getByRole('button', { name: `删除 Browser mock / ${provider.baseUrl}`, exact: true }).click();
+    await page.getByText(/系统会自动切换到剩余最近更新的服务/).waitFor();
+    await confirmDelete.click();
+    await list.getByText('Browser mock', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal((await db.providerConfig.findFirstOrThrow({ where: { isActive: true } })).name, 'New catalog');
+    assert.deepEqual(await readCredentials(), { baseUrl: 'https://added-mock.invalid/v1', apiKey: 'added-mock-key' });
     assert.deepEqual(errors, []);
-    console.log('PASS: serialized saves, failure rollback, image options, catalog refresh, auth failure credential preservation, service switching and brief credential errors/reload');
+    console.log('PASS: serialized saves, failure rollback, image options, catalog refresh, credential recovery, and provider switching and deletion');
   } finally {
     await browser?.close();
     if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); else server.kill('SIGTERM');

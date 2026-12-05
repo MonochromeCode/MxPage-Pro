@@ -2,7 +2,7 @@
 
 只需填写服务地址、API Key 并选择模型，无需选择协议或 JSON 兼容模式。已配置服务的模型选择会自动保存；保存本身不调用模型。请等待“已保存”；失败会恢复上次保存值。首次添加服务仍使用“探测并保存”。刷新模型目录保留仍可选的手动选择。
 
-文本生成模型负责规划、文案和分镜；图像识别模型负责商品识别与质检；生成和编辑使用各自的图像模型。旧配置若为主图和详情图保存了不同默认值，设置页会明确列出两者，可主动统一为所选生成模型；读取或刷新页面不会自行统一。带图片的规划需要文本模型具备视觉输入能力。未选择、不可用或能力不匹配会停止并提示，不会静默换模型。
+文本生成模型负责规划、文案和分镜；图像识别模型负责商品识别；生成和编辑使用各自的图像模型。旧配置若为主图和详情图保存了不同默认值，设置页会明确列出两者，可主动统一为所选生成模型；读取或刷新页面不会自行统一。带图片的规划需要文本模型具备视觉输入能力。未选择、不可用或能力不匹配会停止并提示，不会静默换模型。
 
 新任务、重新生成、编辑和翻译采用保存后的设置。已创建的批次、排队操作和暂停任务保留创建时的模型及协议快照；继续任务不会切换到新模型。切换到不同服务后，应切回原服务恢复原任务。历史任务保持原模型，缺少协议快照时仍按 Chat Completions 执行。
 
@@ -20,7 +20,7 @@
 
 图像自动选择标准 `/images/generations`、`/images/edits`、Gemini 原生或既有 `/google` 代理路径，以及下述 EvoLink 异步任务接口。标准 Images 支持参考图 multipart 及 URL/Base64 返回。已成功保存的每模型调用方式优先；升级前近期成功记录也用于保留原路径。其次采用模型目录明确声明的受支持端点或已核实的官方参数描述，未知服务保持既有标准路径，不通过付费生图试探接口。
 
-Agent 的原生工具能力独立检查，不能用结构化 JSON 成功代替。Messages/Gemini 使用单次非流式原生请求，完成时发送文本事件；工具结果、图片和 Gemini 不透明签名可跨检查点恢复。Chat/Responses 保留流式输出。模型列表支持 OpenAI/Anthropic 与 Gemini 返回格式，保留服务原始模型 ID。
+Messages 和 Gemini 使用单次原生请求处理文本与图片输入。模型列表支持 OpenAI/Anthropic 与 Gemini 返回格式，保留服务原始模型 ID。
 
 仅开放 Responses 图像工具、私有未描述的异步协议以及需要额外操作参数的专用模型仍会明确提示，不能保证任意私有 API 自动可用。不同 Sub2API 版本与上游账号开放能力不同，通用协议测试通过不等于特定站点已经实测。
 
@@ -28,7 +28,7 @@ API 监控分别显示请求模型、上游返回模型、协议和端点。超�
 
 ## CloseAI 路径
 
-根据 [CloseAI 快速接入文档](https://doc.closeai-asia.com/tutorial/library.html)，OpenAI 入口是 `/v1`，Claude 原生入口是 `/anthropic`，Gemini 原生入口是 `/google`。只填写 `https://api.openai-proxy.org` 或其 `/v1` 地址时，新的文本、识图和 Agent 工具兼容检查若选择原生协议，会使用 `/anthropic/v1/messages` 或 `/google/v1beta/models/{model}:generateContent`。选定前缀进入每模型缓存和任务快照；旧缓存和缺少该字段的旧快照保留原路径。自定义代理前缀、其他站点和原有 OpenAI 路径不改写，也不会在业务失败后换路径重发。
+根据 [CloseAI 快速接入文档](https://doc.closeai-asia.com/tutorial/library.html)，OpenAI 入口是 `/v1`，Claude 原生入口是 `/anthropic`，Gemini 原生入口是 `/google`。只填写 `https://api.openai-proxy.org` 或其 `/v1` 地址时，新的文本与识图兼容检查若选择原生协议，会使用 `/anthropic/v1/messages` 或 `/google/v1beta/models/{model}:generateContent`。选定前缀进入每模型缓存和任务快照；旧缓存和缺少该字段的旧快照保留原路径。自定义代理前缀、其他站点和原有 OpenAI 路径不改写，也不会在业务失败后换路径重发。
 
 在上述 CloseAI 地址，设置页合并 `/v1/models` 与模型广场的 OpenAI 图像清单。GPT Image 2.6 与 2.5 的 Flare、Sunburst，以及 2、1.5、1 mini 支持生成和编辑。2 与 1.5 的日期版本保留各自 ID。DALL·E 3 用于文生图，DALL·E 2 的编辑接口接收一张正方形 PNG。已下线的 `gpt-image-1` 从选项中移除。
 

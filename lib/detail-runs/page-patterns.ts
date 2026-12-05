@@ -180,12 +180,3 @@ export function pagePatternIssues(strategy: PageSetStrategy, sections: Array<{ k
   return issues;
 }
 
-export function pagePatternReviewRules(strategy: PageSetStrategy) {
-  const detailRules = strategy.detailCount >= 12
-    ? "DETAIL 超过 12 张时必须拆分功能、材质、操作、维护、尺寸或服务，不能复制相同画面。"
-    : strategy.detailCount >= 4
-      ? "DETAIL 至少 4 张时必须覆盖定位、证据、场景和选择或使用信息。"
-      : "DETAIL 数量较少时合并相近模块，但仍保留唯一买家问题。";
-  return `页面策略检查：本组应包含 ${strategy.heroCount} 张HERO和 ${strategy.detailCount} 张DETAIL。按 pageSetStrategy 逐项核对角色、买家问题和模块顺序。检查是否重复居中商品海报、重复同一购买理由、遗漏规格/使用/服务信息，或用场景和微距暗示没有来源的性能与成分。${detailRules}最后一张 DETAIL 默认承担规格、服务或收尾任务，除非用户明确要求纯摄影。参数、单位、约数和必要限定必须保留。不要因为视觉风格统一而要求删除有效页面，不要自动要求重新生成图片。`;
-}
-

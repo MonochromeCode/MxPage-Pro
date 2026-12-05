@@ -303,6 +303,7 @@ export function inferCategory(endpoint: string, bodyPayload?: Record<string, unk
 }
 
 export async function logApiUsage(params: {
+  credentialFingerprint?: string;
   providerBaseUrl: string;
   endpoint: string;
   finalEndpoint?: string | null;
@@ -377,7 +378,7 @@ export async function logApiUsage(params: {
     retrySummary: params.retrySummary ?? null,
     collapsedAttempts: params.collapsedAttempts ?? [],
     quotaState: params.success ? "ok" : classifyQuotaState(params.statusCode, params.responseBody),
-    credentialFingerprint: providerCredentialFingerprint(getRequestProviderCredentials().apiKey),
+    credentialFingerprint: params.credentialFingerprint ?? providerCredentialFingerprint(getRequestProviderCredentials().apiKey),
     errorMessage: params.errorMessage ?? null,
   };
   entry.billing = calculateBilling(entry, await getBillingRules());

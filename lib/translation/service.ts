@@ -65,7 +65,7 @@ export async function runTranslationProject(options: {
   if (!images.length) throw new Error("没有可翻译的原图，请重新上传图片。");
   const previousTask = await prisma.generationTask.findUnique({ where: { id } });
   const savedInput = previousTask?.inputPayload as { providerSnapshot?: ProviderSnapshot; modelId?: string } | undefined;
-  const context = await getProviderAdapter(savedInput?.providerSnapshot?.id, savedInput?.providerSnapshot, { textModelIds: [], legacyTextProtocol: Boolean(previousTask && !savedInput?.providerSnapshot) });
+  const context = await getProviderAdapter(savedInput?.providerSnapshot?.id, savedInput?.providerSnapshot, { type: "image_edit", textModelIds: [], legacyTextProtocol: Boolean(previousTask && !savedInput?.providerSnapshot) });
   const modelId = savedInput?.modelId || selectModel(context.provider.models, "edit");
   const providerSnapshot = savedInput?.providerSnapshot || snapshotProvider(context.provider);
   const existing = await prisma.generationTask.upsert({ where: { id }, create: { id, projectId, taskType: "TRANSLATE_PAGE", inputPayload: json({ workflow: TRANSLATION_WORKFLOW, providerSnapshot, modelId, batchId: options.batchId, language: options.language, quality: options.quality, instruction: options.instruction }), outputPayload: json({ images, message: "等待翻译" }) }, update: {} });

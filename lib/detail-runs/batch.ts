@@ -1,4 +1,4 @@
-import { getProviderAdapter, snapshotProvider, type ProviderSnapshot } from "@/lib/services/provider-service";
+import { snapshotWorkflowProviders, type ProviderSnapshot } from "@/lib/services/provider-service";
 import { z } from "zod";
 import { startTiming, touchTiming } from "@/lib/tasks/timing";
 import { Prisma } from "@prisma/client";
@@ -80,7 +80,7 @@ export async function startBatch(raw: unknown, credentials: RequestProviderCrede
     const occupied = await prisma.project.count({ where: { id: { in: input.projectIds }, OR: [{ sections: { some: {} } }, { tasks: { some: {} } }, { detailRuns: { some: {} } }] } });
     if (occupied) throw new Error("已有作品不能作为新的翻译上传项目。");
   }
-  input.providerSnapshot = await runWithProviderCredentials(credentials, async () => snapshotProvider((await getProviderAdapter(undefined, undefined, { textModelIds: input.translations ? [] : undefined })).provider));
+  input.providerSnapshot = await runWithProviderCredentials(credentials, () => input.translations ? snapshotWorkflowProviders("image_edit") : snapshotWorkflowProviders("text", ["image_gen"]));
   await prisma.project.upsert({ where: { id: systemId }, create: { id: systemId, name: "详情页批量任务", platform: "__mxpage_system_task__", style: "system" }, update: {} });
   try {
     const items: Item[] = input.projectIds.flatMap(sourceId => input.translations ? input.translations.map((language, index) => ({ projectId: input.reuseTranslationSources && index === 0 ? sourceId : translationProjectId(input.id, sourceId, language), sourceProjectId: sourceId, language, status: "QUEUED", message: "等待翻译" })) : [{ projectId: sourceId, status: "QUEUED", message: "等待生成" }]);

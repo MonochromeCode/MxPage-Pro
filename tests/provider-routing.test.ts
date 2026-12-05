@@ -442,3 +442,59 @@ test("Gemini keeps ordinary proxy routes and previously saved EvoLink proxy rout
     }
   }
 });
+
+test("per-type routing freezes the provider as well as the model and binds each key to its endpoint", async t => {
+  const second = await db.providerConfig.create({ data: {
+    name: "Second", baseUrl: "https://second.test/v1", apiKeyEncrypted: "", isActive: false,
+    models: { create: { modelId: "image-B", label: "image-B", capabilities: { image_gen: true }, roles: {}, isDefaultHeroImage: true } },
+  } });
+  const routes = { image_gen: second.id };
+  const keys = { [second.id]: { baseUrl: second.baseUrl, apiKey: "second-only" } };
+  const request = new NextRequest("http://localhost/api/projects/mock", { headers: {
+    "x-mxpage-api-key": credentials.apiKey, "x-mxpage-base-url": credentials.baseUrl,
+    "x-mxpage-provider-routes": JSON.stringify(routes), "x-mxpage-provider-keys": encodeURIComponent(JSON.stringify(keys)),
+  } });
+  const snapshot = await runtime.withProviderCredentials(request, () => providers.snapshotWorkflowProviders("text", ["image_gen"]));
+  assert.equal(snapshot.id, providerId);
+  assert.equal(snapshot.byType?.image_gen?.id, second.id);
+  assert.ok(!JSON.stringify(snapshot).includes("second-only"));
+  let sent = 0;
+  t.mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    assert.equal(String(url), second.baseUrl + "/images/generations");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer second-only");
+    assert.equal(JSON.parse(String(init?.body)).model, "image-B");
+    sent++;
+    return Response.json({ data: [{ b64_json: "AAAA" }] });
+  });
+  await runtime.runWithProviderCredentials({ ...credentials, keys, routes: { image_gen: providerId } }, async () => {
+    const current = await providers.getModelTypeAdapter("image_gen");
+    assert.equal(current.provider.id, providerId);
+    const frozen = await providers.getModelTypeAdapter("image_gen", snapshot);
+    await frozen.adapter.generateImageOnce({ model: "image-B", prompt: "mock" });
+  });
+  for (const invalid of [{}, { [second.id]: { ...credentials } }]) {
+    await assert.rejects(runtime.runWithProviderCredentials({ ...credentials, keys: invalid, routes },
+      () => providers.getModelTypeAdapter("image_gen")), /API Key/);
+  }
+  assert.equal(sent, 1);
+});
+
+test("provider connection check reports the catalog size using the selected service's key", async t => {
+  const { POST } = await import("../app/api/providers/test/route");
+  const url = "https://catalog-check.test/v1";
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (target: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    assert.equal(String(target), url + "/models");
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer selected-mock-key");
+    count++;
+    return Response.json({ data: [{ id: "first" }, { id: "second" }] });
+  });
+  const result = await POST(new NextRequest("http://localhost/api/providers/test", {
+    method: "POST", headers: { "x-mxpage-api-key": "another-key", "x-mxpage-base-url": credentials.baseUrl },
+    body: JSON.stringify({ name: "Catalog check", baseUrl: url, apiKey: "selected-mock-key" }),
+  }));
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).data.modelCount, 2);
+  assert.equal(count, 1);
+});

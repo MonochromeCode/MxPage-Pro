@@ -3,30 +3,10 @@
 import { useEffect } from "react";
 import { trackQueueRequest } from "@/lib/tasks/client-requests";
 
-export const CLIENT_PROVIDER_STORAGE_KEY = "mxpage:provider-credentials:v1";
-
-type StoredProviderCredentials = {
-  apiKey?: string;
-  baseUrl?: string;
-};
-
-function readCredentials(): StoredProviderCredentials {
-  try {
-    const raw = window.localStorage.getItem(CLIENT_PROVIDER_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as StoredProviderCredentials;
-    return {
-      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey.trim() : "",
-      baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim() : "",
-    };
-  } catch {
-    return {};
-  }
-}
+import { readActiveCredential, readProviderKeys, readProviderRoutes } from "@/lib/ai/provider-routing";
 
 function shouldAttachCredentials(input: RequestInfo | URL) {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  if (url.startsWith("/api/")) return true;
   try {
     const parsed = new URL(url, window.location.origin);
     return parsed.origin === window.location.origin && parsed.pathname.startsWith("/api/");
@@ -44,7 +24,7 @@ export function ProviderCredentialFetchBridge() {
         return originalFetch(input, init);
       }
 
-      const credentials = readCredentials();
+      const credentials = readActiveCredential();
       const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
 
       if (credentials.apiKey) {
@@ -55,6 +35,12 @@ export function ProviderCredentialFetchBridge() {
       }
 
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+      if (/^\/api\/(projects|tasks|detail-batches|xiaohongshu|providers)(\/|$)/.test(url.pathname)) {
+        const routes = readProviderRoutes();
+        const keys = readProviderKeys();
+        if (Object.keys(routes).length) headers.set("x-mxpage-provider-routes", JSON.stringify(routes));
+        if (Object.keys(keys).length) headers.set("x-mxpage-provider-keys", encodeURIComponent(JSON.stringify(keys)));
+      }
       const method = init.method ?? (input instanceof Request ? input.method : "GET");
       return trackQueueRequest(url.pathname, method, () => originalFetch(input, { ...init, headers }));
     };

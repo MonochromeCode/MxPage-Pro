@@ -2,7 +2,7 @@ import { selectModel } from "@/lib/ai/model-selection";
 import type { ProductAsset } from "@prisma/client";
 
 import { visualPromptAgentSchema } from "@/lib/ai/schemas/visual-prompt";
-import type { ProviderAdapter } from "@/lib/ai/provider-client";
+import { getModelTypeAdapter } from "./provider-service";
 import type { ContentLanguage } from "@/lib/utils/content-language";
 import { visualStyleGuideToPrompt, type VisualStyleGuide } from "@/lib/utils/visual-style-guide";
 
@@ -22,8 +22,6 @@ const VISUAL_PROMPT_AGENT_TIMEOUT_MS = 60_000;
 type VisualPromptMode = "ecommerce_section" | "xiaohongshu_page" | "image_edit";
 
 type BuildVisualPromptInput = {
-  provider: ProviderContext;
-  adapter: ProviderAdapter;
   mode: VisualPromptMode;
   title: string;
   goal: string;
@@ -165,13 +163,14 @@ function shouldFallback(error: unknown) {
 }
 
 export async function buildVisualPromptWithAgent(input: BuildVisualPromptInput) {
-  const model = pickPromptModel(input.provider, (input.referenceImages?.length ?? 0) > 0);
+  const { provider, adapter } = await getModelTypeAdapter("text");
+  const model = pickPromptModel(provider, (input.referenceImages?.length ?? 0) > 0);
   if (!model) {
     return buildFallbackPrompt(input);
   }
 
   try {
-    const result = await input.adapter.generateStructured({
+    const result = await adapter.generateStructured({
       model,
       systemPrompt: "Return strict JSON only.",
       userPrompt: buildAgentPrompt(input),

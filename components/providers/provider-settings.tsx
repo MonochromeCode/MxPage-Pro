@@ -2,6 +2,8 @@
 import { imageCapabilities } from "@/lib/ai/image-capabilities";
 import { withCloseAiImageCatalog } from "@/lib/ai/closeai-catalog";
 import { normalizeOpenAiBaseUrl } from "@/lib/ai/text-protocol";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ProviderList } from "./provider-list";
 import { ImageCapabilitySummary } from "./image-capability-controls";
 
 import { Select } from "@/components/ui/select";
@@ -9,9 +11,12 @@ import { Select } from "@/components/ui/select";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronsUpDown, CopyPlus, History, ImagePlus, Loader2, LockKeyhole, PlugZap, Save, ScanEye, TextCursorInput, Trash2, WandSparkles, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ImagePlus, Loader2, LockKeyhole, Save, ScanEye, TextCursorInput, Trash2, WandSparkles, type LucideIcon } from "lucide-react";
 
-import { CLIENT_PROVIDER_STORAGE_KEY } from "@/components/layout/provider-credential-fetch-bridge";
+import {
+  browserKeyForProvider, forgetProvider, readActiveCredential, readProviderKeys, readProviderRoutes, storeActiveCredential,
+  storeProviderKey, storeProviderRoutes, type ModelType as ModelTypeKey, type ProviderRoutes,
+} from "@/lib/ai/provider-routing";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +77,6 @@ type DefaultAssignments = {
   imageEditModelId: string;
 };
 
-type ModelTypeKey = "text" | "vision" | "image_gen" | "image_edit";
 type GenericModelRecord = ProviderModelRecord | Record<string, any>;
 
 const modelTypeFields: Array<{
@@ -227,13 +231,6 @@ function getTypeDefaultValue(defaults: DefaultAssignments, typeKey: ModelTypeKey
   return defaults.imageEditModelId;
 }
 
-function setTypeDefaultValue(defaults: DefaultAssignments, typeKey: ModelTypeKey, modelId: string): DefaultAssignments {
-  if (typeKey === "text") return { ...defaults, planningModelId: modelId };
-  if (typeKey === "vision") return { ...defaults, analysisModelId: modelId };
-  if (typeKey === "image_gen") return { ...defaults, heroImageModelId: modelId, detailImageModelId: modelId };
-  return { ...defaults, imageEditModelId: modelId };
-}
-
 function pickModel(models: GenericModelRecord[], predicates: Array<(model: GenericModelRecord) => boolean>) {
   for (const predicate of predicates) {
     const matched = models.find(predicate);
@@ -253,7 +250,7 @@ function buildRecommendedDefaults(models: GenericModelRecord[]): DefaultAssignme
   const imageDefault = pickModel(imageGenerationModels, [isPreferredGptImage2, (model) => /gpt[-_\s]?image/i.test(getModelText(model)), () => true]);
   const editDefault = pickModel(imageEditModels, [isPreferredGptImage2, (model) => /gpt[-_\s]?image/i.test(getModelText(model)), () => true]);
   return {
-    analysisModelId: visionDefault || textDefault,
+    analysisModelId: visionDefault,
     planningModelId: textDefault,
     heroImageModelId: imageDefault,
     detailImageModelId: imageDefault,
@@ -261,36 +258,8 @@ function buildRecommendedDefaults(models: GenericModelRecord[]): DefaultAssignme
   };
 }
 
-function formatTimeLabel(value: string | Date) {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "未知时间";
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
-function readStoredCredentials() {
-  if (typeof window === "undefined") return { apiKey: "", baseUrl: "" };
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(CLIENT_PROVIDER_STORAGE_KEY) || "{}") as { apiKey?: string; baseUrl?: string };
-    return {
-      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey.trim() : "",
-      baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim() : "",
-    };
-  } catch {
-    return { apiKey: "", baseUrl: "" };
-  }
-}
-
-function writeStoredCredentials(values: { apiKey: string; baseUrl: string }) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(
-    CLIENT_PROVIDER_STORAGE_KEY,
-    JSON.stringify({ apiKey: values.apiKey.trim(), baseUrl: values.baseUrl.trim() }),
-  );
+function providerModels(provider: ProviderRecord | null) {
+  return provider ? withCloseAiImageCatalog(provider.baseUrl, provider.models) : [];
 }
 
 export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSettingsProps) {
@@ -298,7 +267,13 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   const baseUrlLocked = Boolean(runtimeConfig?.baseUrlLocked && lockedBaseUrl);
   const [providers, setProviders] = useState(initialProviders);
   const activeProvider = useMemo(() => providers.find((item) => item.isActive) ?? providers[0] ?? null, [providers]);
-  const [selectedProviderId, setSelectedProviderId] = useState(activeProvider?.id ?? "");
+  const [linkedProviderId] = useState(() => {
+    const requested = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("provider");
+    return initialProviders.find(item => item.id === requested)?.id;
+  });
+  const [selectedProviderId, setSelectedProviderId] = useState(linkedProviderId ?? activeProvider?.id ?? "");
+  const [editor, setEditor] = useState<"add" | "edit" | null>(linkedProviderId ? "edit" : null);
+  const editorTrigger = useRef<HTMLElement | null>(null);
   const selectedProvider = useMemo(
     () => providers.find((item) => item.id === selectedProviderId) ?? activeProvider,
     [providers, selectedProviderId, activeProvider],
@@ -309,33 +284,63 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   const models = useMemo<GenericModelRecord[]>(() => selectedProvider
     ? withCloseAiImageCatalog(selectedProvider.baseUrl, selectedProvider.models)
     : [], [selectedProvider]);
-  const [defaults, setDefaults] = useState<DefaultAssignments>(buildDefaults(selectedProvider ?? null));
+  const [routes, setRoutes] = useState<ProviderRoutes>(readProviderRoutes);
+  const [drafts, setDrafts] = useState<Record<string, DefaultAssignments>>({});
+  const defaults = buildDefaults(selectedProvider);
+  function ownerFor(type: ModelTypeKey) {
+    return routes[type] ? providers.find(item => item.id === routes[type]) ?? null : activeProvider;
+  }
+  function changeOwner(type: ModelTypeKey, id: string) {
+    const next = { ...readProviderRoutes() };
+    if (id) next[type] = id;
+    else delete next[type];
+    storeProviderRoutes(next);
+    setRoutes(next);
+    setSaveStatus("已保存；新任务生效");
+    window.dispatchEvent(new Event("mxpage:provider-updated"));
+  }
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingSaves = useRef<Record<string, number>>({});
   const savedProviders = useRef<Record<string, ProviderRecord>>({});
-  const [saveStatus, setSaveStatus] = useState<Record<string, string>>({});
-  const savingDefaults = Boolean(selectedProvider && pendingSaves.current[selectedProvider.id]);
-  const [form, setForm] = useState({
-    id: selectedProvider?.id ?? "",
-    name: selectedProvider?.name ?? "默认 GPT 模型服务",
-    baseUrl: lockedBaseUrl || selectedProvider?.baseUrl || "https://api.openai.com/v1",
-    apiKey: "",
-  });
+  const [saveStatus, setSaveStatus] = useState("");
+  const savingDefaults = Object.values(pendingSaves.current).some(Boolean);
+  function providerForm(provider: ProviderRecord | null) {
+    return {
+      id: provider?.id ?? "",
+      name: provider?.name ?? "",
+      baseUrl: lockedBaseUrl || provider?.baseUrl || "",
+      apiKey: provider ? browserKeyForProvider(provider) || "" : "",
+    };
+  }
+  const [form, setForm] = useState(() => providerForm(linkedProviderId ? selectedProvider : null));
+
+  function openEditor(provider: ProviderRecord | null) {
+    editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (provider) setSelectedProviderId(provider.id);
+    setProbe(null);
+    setForm(providerForm(provider));
+    setEditor(provider ? "edit" : "add");
+  }
 
   useEffect(() => {
-    const stored = readStoredCredentials();
-    const nextProvider = selectedProvider ?? null;
-    if (nextProvider && pendingSaves.current[nextProvider.id]) return;
-    if (nextProvider) savedProviders.current[nextProvider.id] = nextProvider;
-    setDefaults(buildDefaults(nextProvider));
-    const baseUrl = lockedBaseUrl || nextProvider?.baseUrl || stored.baseUrl || "https://api.openai.com/v1";
-    setForm({
-      id: nextProvider?.id ?? "",
-      name: nextProvider?.name ?? "默认 GPT 模型服务",
-      baseUrl,
-      apiKey: normalizeOpenAiBaseUrl(stored.baseUrl) === normalizeOpenAiBaseUrl(baseUrl) ? stored.apiKey : "",
-    });
-  }, [selectedProvider, lockedBaseUrl]);
+    if (selectedProvider && !pendingSaves.current[selectedProvider.id]) savedProviders.current[selectedProvider.id] = selectedProvider;
+  }, [selectedProvider]);
+
+  useEffect(() => {
+    if (!activeProvider || readProviderKeys()[activeProvider.id]?.apiKey) return;
+    const legacy = readActiveCredential();
+    const apiKey = browserKeyForProvider(activeProvider);
+    if (apiKey) storeProviderKey(activeProvider.id, { baseUrl: legacy.baseUrl, apiKey });
+  }, [activeProvider]);
+
+  function saveBrowserKey() {
+    if (!selectedProvider || !form.apiKey.trim() || form.baseUrl.trim() !== selectedProvider.baseUrl) return;
+    const credential = { baseUrl: selectedProvider.baseUrl, apiKey: form.apiKey.trim() };
+    storeProviderKey(selectedProvider.id, credential);
+    if (selectedProvider.isActive) storeActiveCredential(credential);
+    setProbe({ status: "success", message: "已将此服务的密钥保存到当前浏览器。" });
+    window.dispatchEvent(new Event("mxpage:provider-updated"));
+  }
 
   type ProviderSubmitValues = ReturnType<typeof currentSubmitValues>;
 
@@ -350,17 +355,13 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
     [models],
   );
 
-  function saveSettings(patch: Partial<DefaultAssignments>) {
-    const provider = selectedProvider;
+  function saveSettings(provider: ProviderRecord, patch: Partial<DefaultAssignments>) {
     setProbe(null);
-    if (!provider || normalizeOpenAiBaseUrl(form.baseUrl) !== normalizeOpenAiBaseUrl(provider.baseUrl)) {
-      setSaveStatus(current => ({ ...current, [provider?.id || ""]: "尚未保存，请先探测并保存服务" }));
-      return;
-    }
     const id = provider.id;
     savedProviders.current[id] ??= provider;
     pendingSaves.current[id] = (pendingSaves.current[id] || 0) + 1;
-    setSaveStatus(current => ({ ...current, [id]: "保存中…" }));
+    setDrafts(current => ({ ...current, [id]: { ...(current[id] ?? buildDefaults(provider)), ...patch } }));
+    setSaveStatus("保存中…");
     saveQueue.current = saveQueue.current.then(async () => {
       let failed = false;
       try {
@@ -379,15 +380,16 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
         if (!pendingSaves.current[id]) {
           // Publish only the final response, so older saves cannot overwrite a newer selection.
           setProviders(current => current.map(item => item.id === id ? { ...savedProviders.current[id] } : item));
-          setSaveStatus(current => ({ ...current, [id]: failed ? "保存失败，已恢复上次保存值" : "已保存；新任务生效" }));
+          setDrafts(current => { const next = { ...current }; delete next[id]; return next; });
+          setSaveStatus(failed ? "保存失败，已恢复上次保存值" : "已保存；新任务生效");
         }
       }
     });
   }
   function changeDefault(type: ModelTypeKey, value: string) {
     const patch = type === "text" ? { planningModelId: value } : type === "vision" ? { analysisModelId: value } : type === "image_gen" ? { heroImageModelId: value, detailImageModelId: value } : { imageEditModelId: value };
-    setDefaults(current => ({ ...current, ...patch }));
-    saveSettings(patch);
+    const owner = ownerFor(type);
+    if (owner) saveSettings(owner, patch);
   }
   function updateForm(patch: Partial<typeof form>) {
     setProbe(null);
@@ -425,11 +427,9 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error?.message ?? "切换历史服务失败");
       const nextProvider = providers.find(provider => provider.id === providerId);
-      const stored = readStoredCredentials();
       const baseUrl = lockedBaseUrl || nextProvider?.baseUrl || "";
-      if (normalizeOpenAiBaseUrl(stored.baseUrl) !== normalizeOpenAiBaseUrl(baseUrl)) {
-        writeStoredCredentials({ baseUrl, apiKey: "" });
-      }
+      const saved = readProviderKeys()[providerId];
+      storeActiveCredential({ baseUrl, apiKey: saved?.baseUrl === baseUrl ? saved.apiKey : "" });
       hydrateFromProviderPayload(payload.data, providerId);
       toast.success("已切换为当前服务");
     } catch (error) {
@@ -449,8 +449,13 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
       });
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error?.message ?? "删除历史服务失败");
+      forgetProvider(deleteTargetId);
+      setRoutes(readProviderRoutes());
+      const active = payload.data.providers.find((item: ProviderRecord) => item.isActive);
+      storeActiveCredential(active ? readProviderKeys()[active.id] ?? { baseUrl: active.baseUrl, apiKey: "" } : { baseUrl: "", apiKey: "" });
       hydrateFromProviderPayload(payload.data);
       setDeleteTargetId("");
+      setEditor(null);
       toast.success("已删除历史服务快照");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除历史服务失败");
@@ -489,7 +494,9 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
 
     const savedProviderId = payload.data?.savedProviderId ?? values.id ?? "";
     // Failed discovery/saves must not replace the credentials used by other tasks.
-    if (values.isActive) writeStoredCredentials({ apiKey: values.apiKey, baseUrl: values.baseUrl });
+    const credential = { apiKey: values.apiKey, baseUrl: values.baseUrl };
+    storeProviderKey(savedProviderId, credential);
+    if (values.isActive) storeActiveCredential(credential);
     hydrateFromProviderPayload(payload.data, savedProviderId);
   }
 
@@ -536,29 +543,38 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
     }
   }
 
-  async function saveProviderAsNew() {
+  async function addProvider() {
     setLoading("saveAsNew");
-    await saveQueue.current;
+    setProbe(null);
     try {
-      const values = currentSubmitValues();
-      if (selectedProvider && normalizeOpenAiBaseUrl(values.baseUrl) === normalizeOpenAiBaseUrl(selectedProvider.baseUrl)) {
-        await persistProviderConfig(values, false);
-      } else {
-        const { discoveredModels, recommendedDefaults } = await discoverProviderModels(values);
-        await persistProviderConfig(values, false, discoveredModels, recommendedDefaults);
-      }
-      toast.success("已另存为新服务，API Key 仅保存在本地浏览器");
+      await saveQueue.current;
+      const values = { ...currentSubmitValues(), isActive: !activeProvider };
+      const { discoveredModels, recommendedDefaults } = await discoverProviderModels(values);
+      await persistProviderConfig(values, false, discoveredModels, recommendedDefaults);
+      setEditor(null);
+      toast.success("已添加模型提供商");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "配置保存失败");
+      setProbe({ status: "error", message: error instanceof Error ? error.message : "添加提供商失败" });
     } finally {
       setLoading(null);
     }
   }
-  function handleAutoFillDefaults() {
-    const next = buildRecommendedDefaults(models);
-    setDefaults(next);
-    saveSettings(next);
-    toast.success("已按 GPT 优先和模型能力自动填充默认模型");
+  function saveAssignedDefaults(autoFill = false) {
+    const changes = new Map<ProviderRecord, Partial<DefaultAssignments>>();
+    for (const { key } of modelTypeFields) {
+      const owner = ownerFor(key);
+      if (!owner) continue;
+      const choices = autoFill ? buildRecommendedDefaults(providerModels(owner)) : drafts[owner.id] ?? buildDefaults(owner);
+      const patch = changes.get(owner) ?? {};
+      if (key === "image_gen") {
+        patch.heroImageModelId = choices.heroImageModelId;
+        patch.detailImageModelId = choices.detailImageModelId;
+      } else if (key === "image_edit") patch.imageEditModelId = choices.imageEditModelId;
+      else if (key === "text") patch.planningModelId = choices.planningModelId;
+      else patch.analysisModelId = choices.analysisModelId;
+      changes.set(owner, patch);
+    }
+    for (const [owner, patch] of changes) saveSettings(owner, patch);
   }
 
   const deleteTargetProvider = providers.find((provider) => provider.id === deleteTargetId) ?? null;
@@ -582,143 +598,32 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
             </div>
           ) : null}
 
-          <div className="space-y-3 rounded-3xl border border-border bg-muted/40 p-4">
-            <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-muted-foreground" />
-              <h3 className="font-medium">历史服务快照</h3>
-            </div>
-            <div className="flex flex-col gap-3 md:flex-row">
-              <div className="flex-1 space-y-2">
-                <Label htmlFor="provider-history">历史服务</Label>
-                <div className="relative">
-                  <Select
-                    id="provider-history"
-                    value={selectedProviderId}
-                    disabled={loading !== null}
-                    onValueChange={(value) => { setProbe(null); setSelectedProviderId(value); }}
-                  >
-                    {providers.length === 0 ? <option value="">暂无已保存服务</option> : null}
-                    {providers.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.name} / {provider.baseUrl}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-              <div className="flex items-end gap-2">
-                <Button type="button" variant={selectedProvider?.isActive ? "secondary" : "default"} onClick={() => selectedProviderId && handleActivateProvider(selectedProviderId)} disabled={!selectedProviderId || selectedProvider?.isActive || loading !== null}>
-                  {loading === "activate" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  {selectedProvider?.isActive ? "当前使用中" : "切换为当前服务"}
-                </Button>
-              </div>
-            </div>
-            {selectedProvider ? (
-              <div className="rounded-2xl border border-border bg-background p-4 dark:bg-black/20">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{selectedProvider.name}</p>
-                      {selectedProvider.isActive ? <Badge variant="success">当前服务</Badge> : null}
-                    </div>
-                    <p className="mt-2 text-sm text-muted-foreground">{selectedProvider.baseUrl}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Key：仅保存在当前浏览器</p>
-                    <p className="mt-1 text-xs text-muted-foreground">最近更新：{formatTimeLabel(selectedProvider.updatedAt)}</p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="shrink-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-300 dark:hover:bg-rose-500/10 dark:hover:text-rose-200"
-                    onClick={() => setDeleteTargetId(selectedProvider.id)}
-                    disabled={loading !== null}
-                    title="删除历史服务快照"
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    删除
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">首次使用时，请填写 API Key 并发现模型。</div>
-            )}
-          </div>
+          <ProviderList providers={providers} disabled={loading !== null}
+            onSelect={id => { const provider = providers.find(item => item.id === id); if (provider) openEditor(provider); }}
+            onAdd={() => openEditor(null)} />
 
-          <div className="space-y-2 text-sm text-muted-foreground">
-            <p>优先使用官方接口，自动适配兼容服务。切换模型后，首次使用时自动检查连接。</p>
-            {selectedProvider && <ImageCapabilitySummary models={selectedProvider.models.filter(model => [defaults.heroImageModelId, defaults.detailImageModelId, defaults.imageEditModelId].includes(model.modelId)).map(model => imageCapabilities(selectedProvider.baseUrl, model))}/>}
-          </div>
-          <form autoComplete="off" className="grid gap-4 md:grid-cols-2" onSubmit={(event) => event.preventDefault()}>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="provider-name">服务名称</Label>
-              <Input id="provider-name" disabled={loading !== null} autoComplete="off" value={form.name} onChange={(event) => updateForm({ name: event.target.value })} placeholder="默认 GPT 模型服务" />
-            </div>
-            {!baseUrlLocked ? (
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="provider-base-url">baseURL</Label>
-                <Input id="provider-base-url" disabled={loading !== null} inputMode="url" autoComplete="off" autoCapitalize="none" value={form.baseUrl} onChange={(event) => updateForm({ baseUrl: event.target.value })} placeholder="https://your-provider.example/v1" />
-              </div>
-            ) : null}
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="provider-api-key">API Key</Label>
-              <Input id="provider-api-key" disabled={loading !== null} type="password" autoComplete="new-password" value={form.apiKey} onChange={(event) => updateForm({ apiKey: event.target.value })} placeholder="请输入当前浏览器使用的 API Key" />
-              <p className="text-xs text-muted-foreground">API Key 仅在配置保存成功后写入当前浏览器，不会保存到服务器数据库。更换服务地址后需重新填写该服务的密钥。</p>
-            </div>
-          </form>
-
-          <div className="space-y-3 rounded-3xl border border-border bg-muted/35 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">一键配置模型服务</p>
-                <p className="text-xs leading-6 text-muted-foreground">
-                  一次完成模型发现、配置保存和自动兼容检查。连接检查使用少量文本/识图 token，不生成图片。
-                </p>
-              </div>
-              <Button type="button" onClick={() => handleOneClickConfigure()} disabled={loading !== null || !form.apiKey.trim()} className="h-11 shrink-0 gap-2 px-5">
-                {loading === "configure" ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />}
-                {loading === "configure" ? "正在探测…" : "探测并保存"}
-              </Button>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Button type="button" variant="outline" onClick={() => handleOneClickConfigure(false)} disabled={loading !== null || !form.apiKey.trim()}>
-                {loading === "refreshModels" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {loading === "refreshModels" ? "正在读取列表…" : "仅刷新模型列表"}
-              </Button>
-              <p className="text-xs leading-6 text-muted-foreground">只读取并保存当前密钥返回的目录，不调用模型。服务商价格页的模型不一定出现在当前密钥的目录中；若缺少模型，请核对密钥权限、分组及服务商目录。</p>
-            </div>
-            {probe && <div role="status" aria-live="polite" className={cn("space-y-1 rounded-xl border p-3 text-sm", probe.status === "error" ? "border-destructive/30 text-destructive" : probe.status === "success" ? "border-emerald-500/30 text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
-              <p>{probe.message}</p>
-              {probe.endpoint && <p className="break-all text-xs text-muted-foreground">请求地址：{probe.endpoint}</p>}
-            </div>}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-              <p className="text-xs text-muted-foreground">需要保留当前历史服务时，可先一键配置确认模型，再另存为新服务。</p>
-              <Button type="button" variant="outline" onClick={saveProviderAsNew} disabled={loading !== null || models.length === 0 || !form.apiKey.trim()}>
-                {loading === "saveAsNew" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CopyPlus className="mr-2 h-4 w-4" />}
-                另存为新服务
-              </Button>
-            </div>
-          </div>
-
-          {models.length > 0 ? (
+          {providers.length > 0 ? (
             <div className="space-y-4 rounded-3xl bg-muted/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-medium">默认模型类型分配</h3>
-                  <Badge>{models.length} 个模型</Badge>
+                  <Badge>{providers.length} 个提供商</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span role="status" className="text-xs text-muted-foreground">{saveStatus[selectedProvider?.id || ""]}</span>
-                  <Button type="button" variant="outline" size="sm" disabled={loading !== null} onClick={() => { setProbe(null); handleAutoFillDefaults(); }}>按 GPT 优先自动填充</Button>
-                  <Button type="button" size="sm" className="gap-2" disabled={loading !== null || savingDefaults} aria-busy={savingDefaults} onClick={() => saveSettings(defaults)}>
+                  <span role="status" className="text-xs text-muted-foreground">{saveStatus}</span>
+                  <Button type="button" variant="outline" size="sm" disabled={loading !== null} onClick={() => { setProbe(null); saveAssignedDefaults(true); }}>按 GPT 优先自动填充</Button>
+                  <Button type="button" size="sm" className="gap-2" disabled={loading !== null || savingDefaults} aria-busy={savingDefaults} onClick={() => saveAssignedDefaults()}>
                     {savingDefaults ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Save aria-hidden="true" className="h-4 w-4" />}
-                    保存
+                    保存模型分配
                   </Button>
                 </div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 {modelTypeFields.map((field) => {
-                  const options = getModelsForType(models, field.key);
+                  const owner = ownerFor(field.key);
+                  const defaults = (owner && drafts[owner.id]) ?? buildDefaults(owner);
+                  const options = getModelsForType(providerModels(owner), field.key);
                   const selectedValue = getTypeDefaultValue(defaults, field.key);
                   const Icon = field.icon;
                   return (
@@ -727,6 +632,15 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
                         <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                         {field.label}
                       </Label>
+                      <Label htmlFor={`default-provider-${field.key}`} className="text-xs text-muted-foreground">模型提供商</Label>
+                      <Select id={`default-provider-${field.key}`} aria-label={`${field.label}提供商`}
+                        value={routes[field.key] || ""} disabled={loading !== null}
+                        onValueChange={id => changeOwner(field.key, id)}>
+                        <option value="">跟随当前服务（{activeProvider?.name}）</option>
+                        {!owner && routes[field.key] && <option value={routes[field.key]}>提供商已删除，请重新选择</option>}
+                        {providers.map(item => <option key={item.id} value={item.id}>{item.name} / {item.baseUrl}</option>)}
+                      </Select>
+                      {owner && <p className="text-xs text-muted-foreground">{browserKeyForProvider(owner) ? "当前浏览器已保存此服务密钥" : "当前浏览器缺少此服务密钥"}</p>}
                       <Select id={`default-model-${field.key}`} aria-label={field.label} value={selectedValue} disabled={loading !== null || options.length === 0} onValueChange={(value) => { changeDefault(field.key, value); }}>
                         <option value="">{options.length === 0 ? "暂无此类型模型" : "未选择"}</option>
                         {options.map((model) => (
@@ -785,6 +699,58 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
         </CardContent>
       </Card>
     </div>
+    <Dialog.Root open={editor !== null} onOpenChange={open => { if (!open && !loading) setEditor(null); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
+        <Dialog.Content aria-describedby={undefined}
+          onCloseAutoFocus={event => { if (editorTrigger.current?.isConnected) { event.preventDefault(); editorTrigger.current.focus(); } }}
+          className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-background p-6 shadow-xl">
+          <Dialog.Title className="mb-5 text-lg font-semibold">{editor === "add" ? "添加模型提供商" : "编辑模型提供商"}</Dialog.Title>
+          <form autoComplete="off" className="space-y-4" onSubmit={event => {
+            event.preventDefault();
+            if (!loading) void (editor === "add" ? addProvider() : handleOneClickConfigure());
+          }}>
+            <div className="space-y-2">
+              <Label htmlFor="provider-name">服务名称</Label>
+              <Input id="provider-name" required minLength={2} disabled={!!loading} value={form.name} onChange={event => updateForm({ name: event.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="provider-base-url">服务地址（baseURL）</Label>
+              <Input id="provider-base-url" type="url" required disabled={!!loading || baseUrlLocked} value={form.baseUrl} placeholder="https://example.com/v1" onChange={event => updateForm({ baseUrl: event.target.value })} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="provider-api-key">API Key</Label>
+              <Input id="provider-api-key" required type="password" autoComplete="new-password" disabled={!!loading} value={form.apiKey} onChange={event => updateForm({ apiKey: event.target.value })} />
+              <p className="text-xs text-muted-foreground">密钥保存在当前浏览器。{editor === "add" ? "添加时会读取模型目录。" : "探测并保存会检查文本和识图模型，可能消耗少量 token。"}</p>
+            </div>
+            {editor === "edit" && selectedProvider && <>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={saveBrowserKey}
+                  disabled={!!loading || !form.apiKey.trim() || form.baseUrl.trim() !== selectedProvider.baseUrl}>仅保存此服务密钥</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => handleOneClickConfigure(false)}
+                  disabled={!!loading || !form.apiKey.trim()}>仅刷新模型列表</Button>
+              </div>
+              <ImageCapabilitySummary models={selectedProvider.models.filter(model => [defaults.heroImageModelId, defaults.detailImageModelId, defaults.imageEditModelId].includes(model.modelId)).map(model => imageCapabilities(selectedProvider.baseUrl, model))} />
+              <div className="flex items-center justify-between border-t pt-3">
+                <Button type="button" variant="outline" size="sm" disabled={!!loading || selectedProvider.isActive}
+                  onClick={() => handleActivateProvider(selectedProvider.id)}>{selectedProvider.isActive ? "当前使用中" : "切换为当前服务"}</Button>
+                <Button type="button" variant="ghost" size="sm" disabled={!!loading} className="text-destructive"
+                  onClick={() => { setEditor(null); setDeleteTargetId(selectedProvider.id); }}><Trash2 className="mr-2 h-4 w-4" />删除</Button>
+              </div>
+            </>}
+            {probe && <p role="status" className={cn("break-words text-sm", probe.status === "error" && "text-destructive")}>
+              {probe.message} {probe.endpoint}
+            </p>}
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <Dialog.Close asChild><Button type="button" variant="outline" disabled={!!loading}>关闭</Button></Dialog.Close>
+              <Button type="submit" disabled={!!loading || form.name.trim().length < 2 || !form.baseUrl.trim() || !form.apiKey.trim()}>
+                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{editor === "add" ? "添加提供商" : "探测并保存"}
+              </Button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
     <ConfirmDialog
       open={Boolean(deleteTargetProvider)}
       title="删除历史服务快照？"

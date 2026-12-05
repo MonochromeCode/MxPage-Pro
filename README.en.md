@@ -142,7 +142,7 @@ New Xiaohongshu tasks include five layout prompt presets: editorial infographics
 
 1. Bottom-left avatar menu → API configuration: enter your own compatible endpoint/key.
 2. Discover models and check the connection. Use “仅刷新模型列表” (refresh catalog only) to update the catalog without text, vision or image calls. CloseAI also offers labeled marketplace image models for manual selection.
-3. Model choices save automatically. New operations use the selected role defaults; queued and resumed tasks keep their saved settings. Only discovered model IDs are listed. Lightweight text/vision checks automatically resolve protocols and output formats, without manual compatibility controls. Official native origins use their native formats; general gateways prefer Responses. Business requests never switch protocol or resend on failure. Responses image tools and specialized image operations are not supported. See [provider compatibility](docs/provider-compatibility.md).
+3. Model choices save automatically. New operations use the selected role defaults; queued and resumed tasks keep their saved settings. Only discovered model IDs are listed. Connection checks allow up to 60 seconds per text or vision model. After a timeout, you decide whether to probe again. Lightweight text/vision checks automatically resolve protocols and output formats, without manual compatibility controls. Official native origins use their native formats; general gateways prefer Responses. Business requests never switch protocol or resend on failure. Responses image tools and specialized image operations are not supported. See [provider compatibility](docs/provider-compatibility.md).
 4. Upload references and known facts, then confirm supplemental answers. Specification tables may declare a shared unit in the question; invalid candidates show the validation reason, and existing valid choices need no regeneration.
 5. Start with a small set at low quality and review cost/output before scaling up.
 
@@ -206,7 +206,9 @@ Yes. Detail tasks accept 0–10 hero images and 0–20 detail images, with at le
 
 ### Which providers and protocols work?
 
-Configure an endpoint and your existing API key, discover models, then save role defaults. Text/vision support automatic Responses, Chat Completions, Anthropic Messages and Gemini compatibility. Images use standard Images, Gemini or documented EvoLink async contracts. A provider's pricing catalog does not prove access for your key. See [compatibility limits](docs/provider-compatibility.md) and the separate [live acceptance scope](docs/provider-live-acceptance.md).
+Configure an endpoint and your existing API key, discover models, then choose a saved provider and model separately for text, vision, image generation and editing. Each browser remembers its provider choices. Choose the current service to follow future switches. For an existing provider, save its browser key independently of model discovery. Text/vision support automatic Responses, Chat Completions, Anthropic Messages and Gemini compatibility. Images use standard Images, Gemini or documented EvoLink async contracts. A provider's pricing catalog does not prove access for your key. See [compatibility limits](docs/provider-compatibility.md) and the separate [live acceptance scope](docs/provider-live-acceptance.md).
+
+Provider settings list every saved connection. Use Add above the list to create a provider, or Edit on a card to open its settings. Check one provider or all providers to see whether each key can read its model catalog and how many models it returns.
 
 ### Does image translation rerun product planning?
 

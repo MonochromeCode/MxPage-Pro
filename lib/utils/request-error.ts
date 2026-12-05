@@ -16,6 +16,7 @@ export function isStructuredSchemaRejection(error: unknown) {
 // Keep field-level business feedback, but never render SDK bodies, HTML or stacks.
 export function requestErrorMessage(error: unknown, fallback = "操作暂未完成，请稍后重试。已有结果不会被清除。") {
   const value = error as { code?: string; message?: string } | null;
+  if (value?.code === "PROVIDER_CREDENTIALS_MISSING" && error instanceof ApiRequestError && error.providerHost) return `此步骤需要 ${error.providerHost} 的 API Key，请在当前浏览器保存该服务的密钥后继续。`;
   if (value?.code === "PROVIDER_CREDENTIALS_MISSING") return "请在此浏览器的模型服务设置中填写并保存 API Key，然后继续当前步骤。";
   if (value?.code === "MODEL_REQUEST_TIMEOUT") return "模型请求超时，结果暂未确认。请核对调用记录；只有明确确认可能再次计费后才会重新请求。";
   if (value?.code === "MODEL_REQUEST_FAILED" || value?.code === "IMAGE_REQUEST_FAILED") return "模型请求失败或响应中断，结果暂未确认。请核对调用记录；只有明确确认可能再次计费后才会重新请求。";
@@ -42,7 +43,7 @@ export function requestErrorMessage(error: unknown, fallback = "操作暂未完�
 }
 
 export class ApiRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); this.name = "ApiRequestError"; }
+  constructor(readonly status: number, readonly code: string, message: string, readonly providerId?: string, readonly providerHost?: string) { super(message); this.name = "ApiRequestError"; }
 }
 
 export async function readApiResponse<T = any>(response: Response): Promise<T> {
@@ -51,7 +52,8 @@ export async function readApiResponse<T = any>(response: Response): Promise<T> {
   const fallback = response.status === 404 ? "该项目或任务已不存在，请返回我的作品。"
     : response.status === 502 || response.status === 503 || response.status === 504 ? "服务暂时无法响应，请先查看任务进度，避免重复提交。"
     : "服务返回的数据无法读取，请稍后刷新。已有结果不会被清除。";
-  throw new ApiRequestError(response.status, payload?.error?.code || "INVALID_RESPONSE", requestErrorMessage({ status: response.status, message: payload?.error?.message }, fallback));
+  const provider = payload?.error?.code === "PROVIDER_CREDENTIALS_MISSING" ? payload.error.details : undefined;
+  throw new ApiRequestError(response.status, payload?.error?.code || "INVALID_RESPONSE", requestErrorMessage({ status: response.status, message: payload?.error?.message }, fallback), provider?.providerId, provider?.providerHost);
 }
 
 // Read-only polling may time out and reconnect. Mutations are never replayed here.

@@ -1,3 +1,4 @@
+import { providerCredentialFingerprint } from "@/lib/services/provider-runtime";
 import { z } from "zod";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { logApiUsage } from "@/lib/monitor/api-usage";
@@ -6,7 +7,7 @@ import { normalizeOpenAiBaseUrl, resolvedTextSettings, textEndpoint, type TextSe
 import { nativeCompletion, nativeHeaders, nativeRequest, textHeaders } from "./native-text";
 export type TextCall = TextSettings & {
   apiKey: string; baseUrl: string; model: string; system: string; input: string;
-  images?: string[]; schema?: z.ZodType; normalizeResponse?: (raw:unknown)=>unknown; timeoutMs: number; requestId?: string;
+  images?: string[]; schema?: z.ZodType; normalizeResponse?: (raw:unknown)=>unknown; timeoutMs: number; timeoutError?: () => Error; requestId?: string;
   monitor?: AiMonitorContext; signal?: AbortSignal; suppressUsageLog?: boolean; maxOutputTokens?: number;
 };
 export function buildTextRequest(input: TextCall) {
@@ -110,12 +111,13 @@ export async function callText(input: TextCall) {
     return { text: result.text, parsed };
   } catch (error) {
     failure = timeout.aborted && !input.signal?.aborted
-      ? Object.assign(new Error(`模型响应等待超过 ${Math.ceil(input.timeoutMs / 1000)} 秒，尚未收到完整结果，当前步骤已暂停。请在任务详情中明确重试，可能产生额外费用。`), { name: "TimeoutError", code: "MODEL_RESPONSE_TIMEOUT" })
+      ? input.timeoutError?.() ?? Object.assign(new Error(`模型响应等待超过 ${Math.ceil(input.timeoutMs / 1000)} 秒，尚未收到完整结果，当前步骤已暂停。请在任务详情中明确重试，可能产生额外费用。`), { name: "TimeoutError", code: "MODEL_RESPONSE_TIMEOUT" })
       : error;
     throw failure;
   }
   finally {
     if (!input.suppressUsageLog) await logApiUsage({
+      credentialFingerprint: providerCredentialFingerprint(input.apiKey),
       providerBaseUrl: baseUrl, endpoint, finalEndpoint: response?.url || endpoint, method: "POST", model: input.model,
       protocol, upstreamModel: typeof payload?.model === "string" ? payload.model : null,
       ...input.monitor, operation: input.monitor?.operation || "workflow_structured", category: "chat",

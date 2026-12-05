@@ -346,7 +346,7 @@ export async function planXiaohongshuPost(input: XiaohongshuPlanInput) {
 
   const imageCount = normalizeImageCount(input.imageCount);
   const imageAspectRatio = normalizeAspectRatio(input.imageAspectRatio);
-  const { provider, adapter } = await getProviderAdapter();
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "text" });
   const model = selectModel(provider.models, "planning");
 
   if (!model) {
@@ -382,7 +382,7 @@ export async function generateXiaohongshuImages(
 ) {
   referenceImages = await Promise.all(referenceImages.map(resolveStoredImage));
   const imageAspectRatio = normalizeAspectRatio(options.imageAspectRatio);
-  const { provider, adapter } = await getProviderAdapter();
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "image_gen" });
   const models = getImageGenerationModels(provider);
   const pages =
     typeof options.pageNumber === "number"
@@ -397,8 +397,6 @@ export async function generateXiaohongshuImages(
   for (const page of pages) {
     const basePrompt = buildPageImagePrompt(plan, page, imageAspectRatio);
     const prompt = await buildVisualPromptWithAgent({
-      provider,
-      adapter,
       mode: "xiaohongshu_page",
       title: page.title,
       goal: `为小红书选题“${plan.topic}”生成第 ${page.pageNumber} 页图文。`,
@@ -457,7 +455,7 @@ export async function editXiaohongshuImage(input: {
 } & EditXiaohongshuOptions) {
   const sourceImage = await resolveStoredImage(input.imageUrl);
   const imageAspectRatio = normalizeAspectRatio(input.imageAspectRatio);
-  const { provider, adapter } = await getProviderAdapter();
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "image_edit" });
   const models = getImageEditModels(provider);
   const basePrompt = [
     input.prompt,
@@ -470,8 +468,6 @@ export async function editXiaohongshuImage(input: {
     .filter(Boolean)
     .join("\n");
   const prompt = await buildVisualPromptWithAgent({
-    provider,
-    adapter,
     mode: "image_edit",
     title: input.page?.title ?? "小红书图文单页修改",
     goal: "按用户修改意见精修当前小红书图文页，保留原图主体和整体风格。",

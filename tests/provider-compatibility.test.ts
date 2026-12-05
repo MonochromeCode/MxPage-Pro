@@ -86,6 +86,57 @@ test("missing endpoints try each supported text endpoint only once during probin
   assert.equal(payload.error.details.endpoint, "https://probe.test/v1beta/models/gpt-6-luna:generateContent");
   assert.equal(calls.length, 4);
 });
+test("a slow probe can finish after 15 seconds and negotiations share the 60-second budget", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const budgets: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    budgets.push(ms);
+    return new AbortController().signal;
+  });
+  respond = () => {
+    if (calls.length === 1) {
+      now += 20_000;
+      return new Response("404 page not found", { status: 404 });
+    }
+    return completion();
+  };
+  assert.equal((await probe()).status, 200);
+  assert.deepEqual(budgets, [60_000, 40_000]);
+  respond = () => {
+    now += 60_000;
+    return new Response("404 page not found", { status: 404 });
+  };
+  assert.equal((await probe()).status, 504);
+  assert.equal(calls.length, 1, "no further protocol is tried after the deadline");
+});
+
+test("a probe stalled while reading the body returns probe-specific feedback without resending", async t => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => deadline.signal);
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    requests++;
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"type":"response.created"}\\n\\n'));
+      init.signal!.addEventListener("abort", () => controller.error(init.signal!.reason), { once: true });
+      queueMicrotask(() => deadline.abort());
+    } }));
+  });
+  const response = await probe();
+  assert.equal(response.status, 504);
+  const { readApiResponse } = await import("../lib/utils/request-error");
+  await assert.rejects(readApiResponse(response), error => {
+    assert.equal((error as { code: string }).code, "PROVIDER_COMPATIBILITY_TIMEOUT");
+    assert.match((error as Error).message, /连接检查.*60 秒.*重新探测可能产生费用/);
+    assert.doesNotMatch((error as Error).message, /任务详情/);
+    return true;
+  });
+  assert.equal(requests, 1);
+  const [entry] = await monitor.listApiUsageEntries(1);
+  assert.match(entry.errorMessage || "", /连接检查/);
+});
+
 test("invalid JSON and HTTP 503 each stop after one probe without repair or retries", async () => {
   respond = () => completion("OK");
   const invalid = await probe();

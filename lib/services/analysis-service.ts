@@ -53,7 +53,7 @@ export async function analyzeProject(projectId: string, preferredModelId?: strin
     throw new Error("Project not found.");
   }
 
-  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { textModelIds: preferredModelId ? [preferredModelId] : undefined });
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "vision", textModelIds: preferredModelId ? [preferredModelId] : undefined });
   const model = pickAnalysisModel({ ...provider, models: provider.models }, preferredModelId);
 
   if (!model) {

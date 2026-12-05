@@ -8,7 +8,7 @@ import { analyzeProject } from "@/lib/services/analysis-service";
 import { editSectionImage, generateSectionImage, regenerateSectionImage } from "@/lib/services/generation-service";
 import { planSections } from "@/lib/services/planner-service";
 import { createProject } from "@/lib/services/project-service";
-import { getProviderAdapter, snapshotProvider } from "./provider-service";
+import { snapshotWorkflowProviders } from "./provider-service";
 import { runWithProviderCredentials, type RequestProviderCredentials } from "@/lib/services/provider-runtime";
 import {
   assertTaskNotCanceled,
@@ -733,7 +733,7 @@ async function runXiaohongshuGenerateTask(taskId: string, input: XiaohongshuGene
 
 export async function createXiaohongshuGenerateTask(input: XiaohongshuGenerateTaskInput, credentials: RequestProviderCredentials) {
   const systemProject = await ensureSystemTaskProject();
-  const providerSnapshot = await runWithProviderCredentials(credentials, async () => snapshotProvider((await getProviderAdapter()).provider));
+  const providerSnapshot = await runWithProviderCredentials(credentials, () => snapshotWorkflowProviders("text", ["image_gen"]));
   const imageAspectRatio = input.imageAspectRatio ?? "3:4";
   const task = await createTask({
     projectId: systemProject.id,

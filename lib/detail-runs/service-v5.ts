@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { selectModel } from "@/lib/ai/model-selection";
-import { getProviderAdapter, snapshotProvider } from "@/lib/services/provider-service";
+import { snapshotWorkflowProviders } from "@/lib/services/provider-service";
 import type { RequestProviderCredentials } from "@/lib/services/provider-runtime";
 import { detailRunInputSchema } from "./contracts";
 import { promptReviewSubmission, PromptReviewConflict } from "./prompt-review";
@@ -48,10 +48,11 @@ export async function createV5DetailRun(projectId: string, raw: unknown, credent
   if (!sources.product.length) throw new Error("请先上传商品图片，风格参考不能替代商品身份素材");
   // Never overwrite historical page sets. The create UI makes a fresh project.
   if (project.sections.length) throw new Error("此项目已有页面，请新建作品使用 V5，历史作品仍可补图和编辑");
-  const { provider } = await getProviderAdapter();
-  const planningModelId = selectModel(provider.models, "planning", undefined, true);
-  const heroModelId = input.heroCount ? selectModel(provider.models, "hero") : undefined;
-  const imageModelId = input.detailCount ? selectModel(provider.models, "detail") : heroModelId!;
+  const providerSnapshot = await snapshotWorkflowProviders("text", ["image_gen"]);
+  const imageProvider = providerSnapshot.byType?.image_gen ?? providerSnapshot;
+  const planningModelId = selectModel(providerSnapshot.models, "planning", undefined, true);
+  const heroModelId = input.heroCount ? selectModel(imageProvider.models, "hero") : undefined;
+  const imageModelId = input.detailCount ? selectModel(imageProvider.models, "detail") : heroModelId!;
   const cp: V5Checkpoint = { workflowVersion: 5, version: V5_VERSION, productIdentity:{version:PRODUCT_IDENTITY_VERSION,revision:0,sourceViews:[]},stageApprovals:{}, pageContentVersion: PAGE_CONTENT_VERSION, libraryVersions: { research:RESEARCH_VERSION,template:TEMPLATE_VERSION,categoryProfile:CATEGORY_PROFILE_VERSION }, sourceAssets:{product:sources.product.map(a=>a.id),style:sources.style.map(a=>a.id)}, stage: "BRIEF", revision: 0, answers: [], directions: {}, samples: { indexes: [], revision: 0 }, images: [], requests: {}, attempts: {}, retryAuthorized: [], requestTimings: {} };
   cp.interactionMode="simple";
   cp.renderMode="image-model";
@@ -62,7 +63,7 @@ export async function createV5DetailRun(projectId: string, raw: unknown, credent
     const same = await tx.detailRun.findUnique({ where: { projectId_idempotencyKey: { projectId, idempotencyKey: input.idempotencyKey } } });
     if (same) return same;
     if (await tx.detailRun.findFirst({ where: { projectId, OR: [{ status: { in: active } }, { leaseToken: { not: null }, leaseUntil: { gt: new Date() } }] } })) throw new Error("当前项目还有任务或请求正在收尾");
-    return tx.detailRun.create({ data: { projectId, idempotencyKey: input.idempotencyKey, input: json({ ...input, workflowVersion: 5, planningModelId, heroModelId, imageModelId, providerSnapshot: snapshotProvider(provider) }), checkpoint: json(cp), leaseUntil: new Date(Date.now()+60000) } });
+    return tx.detailRun.create({ data: { projectId, idempotencyKey: input.idempotencyKey, input: json({ ...input, workflowVersion: 5, planningModelId, heroModelId, imageModelId, providerSnapshot }), checkpoint: json(cp), leaseUntil: new Date(Date.now()+60000) } });
   });
   launchV5(run.id, credentials);
   return getV5DetailRun(projectId, run.id);

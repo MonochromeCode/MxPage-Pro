@@ -1,3 +1,4 @@
+import type { ModelType } from "@/lib/ai/provider-routing";
 import { textSettings, normalizeOpenAiBaseUrl, type ResolvedTextSettings } from "@/lib/ai/text-protocol";
 import { prepareTextCompatibility } from "./provider-compatibility";
 import { resolveImageProtocol, evoLinkImageContract, type ImageProtocol, type ImageModelSettings } from "@/lib/ai/image-protocol";
@@ -8,7 +9,7 @@ import { normalizeDetectedModels } from "@/lib/ai/capability-detector";
 import { withCloseAiImageCatalog } from "@/lib/ai/closeai-catalog";
 import { recommendDefaultModels } from "@/lib/ai/model-matcher";
 import { encryptSecret } from "@/lib/utils/crypto";
-import { getRequestProviderCredentials, resolveEffectiveBaseUrl } from "@/lib/services/provider-runtime";
+import { credentialForProvider, getRequestProviderCredentials, resolveEffectiveBaseUrl, routedProviderId } from "@/lib/services/provider-runtime";
 import type {
   CapabilityMap,
   ModelDetectionResult,
@@ -170,8 +171,11 @@ export async function resolveProviderConnectionInput(
 ): Promise<ProviderConnectionInput> {
   const runtimeCredentials = getRequestProviderCredentials();
   const baseUrl = resolveEffectiveBaseUrl(input.baseUrl || runtimeCredentials.baseUrl);
-  const headerKeyMatches = !runtimeCredentials.baseUrl || normalizeOpenAiBaseUrl(resolveEffectiveBaseUrl(runtimeCredentials.baseUrl)) === normalizeOpenAiBaseUrl(baseUrl);
-  const apiKey = input.apiKey?.trim() || (headerKeyMatches ? runtimeCredentials.apiKey?.trim() : "") || "";
+  const activeMatches = !runtimeCredentials.baseUrl || normalizeOpenAiBaseUrl(resolveEffectiveBaseUrl(runtimeCredentials.baseUrl)) === normalizeOpenAiBaseUrl(baseUrl);
+  const storedKey = input.id && runtimeCredentials.keys
+    ? credentialForProvider(input.id, baseUrl, false)
+    : activeMatches ? runtimeCredentials.apiKey : undefined;
+  const apiKey = input.apiKey?.trim() || storedKey?.trim() || "";
 
   if (!apiKey) {
     throw Object.assign(new Error("API Key is not configured for this service in this browser."), { code: "PROVIDER_CREDENTIALS_MISSING" });
@@ -287,9 +291,10 @@ export async function getAllProviderConfigs() {
   });
 }
 
-export async function getActiveProviderConfig() {
+export async function getActiveProviderConfig(type?: ModelType) {
+  const id = type && routedProviderId(type);
   const provider = await prisma.providerConfig.findFirst({
-    where: { isActive: true },
+    where: id ? { id } : { isActive: true },
     include: {
       models: {
         orderBy: { modelId: "asc" },
@@ -368,13 +373,18 @@ export async function deleteProviderConfig(providerId: string) {
   return getAllProviderConfigs();
 }
 
-export type ProviderSnapshot = Pick<ProviderAdapterContext["provider"], "id" | "baseUrl" | "models" | "textProtocol" | "structuredOutputMode" | "textModelSettings" | "imageProtocol" | "imageModelSettings">;
+export type ProviderSnapshot = Pick<ProviderAdapterContext["provider"], "id" | "baseUrl" | "models" | "textProtocol" | "structuredOutputMode" | "textModelSettings" | "imageProtocol" | "imageModelSettings"> & {
+  byType?: Partial<Record<ModelType, ProviderSnapshot>>;
+};
 export function snapshotProvider(provider: ProviderAdapterContext["provider"]): ProviderSnapshot {
   return { id: provider.id, baseUrl: provider.baseUrl, models: provider.models, ...textSettings(provider), imageProtocol: provider.imageProtocol ?? resolveImageProtocol(provider.baseUrl), ...(provider.imageModelSettings ? { imageModelSettings: provider.imageModelSettings } : {}) };
 }
-export async function getProviderAdapter(providerId?: string, snapshot?: ProviderSnapshot, options: { forceCompatibilityCheck?: boolean; textModelIds?: string[]; legacyTextProtocol?: boolean } = {}): Promise<ProviderAdapterContext> {
+export async function getProviderAdapter(providerId?: string, snapshot?: ProviderSnapshot, options: { type?: ModelType; forceCompatibilityCheck?: boolean; textModelIds?: string[]; legacyTextProtocol?: boolean } = {}): Promise<ProviderAdapterContext> {
   snapshot ??= getRequestProviderCredentials().providerSnapshot;
-  providerId = snapshot?.id || providerId;
+  const type = options.legacyTextProtocol || getRequestProviderCredentials().legacyTextProtocol ? undefined : options.type;
+  if (type && snapshot?.byType?.[type]) snapshot = snapshot.byType[type];
+  const routeId = type && routedProviderId(type);
+  providerId = snapshot?.id || providerId || routeId;
   const saved =
     (providerId
       ? await prisma.providerConfig.findUnique({
@@ -392,12 +402,16 @@ export async function getProviderAdapter(providerId?: string, snapshot?: Provide
 
   const runtimeCredentials = getRequestProviderCredentials();
   const provider = snapshot ? { ...saved, ...snapshot } : saved;
-  const apiKey = runtimeCredentials.apiKey?.trim() ?? "";
+  const scoped = Boolean(routeId || runtimeCredentials.keys);
+  const baseUrl = snapshot?.baseUrl ?? resolveEffectiveBaseUrl(scoped ? provider.baseUrl : runtimeCredentials.baseUrl ?? provider.baseUrl);
+  const apiKey = scoped ? credentialForProvider(provider.id, baseUrl, saved.isActive) : runtimeCredentials.apiKey?.trim();
   if (!apiKey) {
-    throw Object.assign(new Error("API Key is not configured in this browser. Configure it in Provider settings first."), { code: "PROVIDER_CREDENTIALS_MISSING" });
+    throw Object.assign(new Error("API Key is not configured in this browser. Configure it in Provider settings first."), {
+      code: "PROVIDER_CREDENTIALS_MISSING", providerId: saved.id, providerHost: new URL(baseUrl).host,
+    });
   }
-  const baseUrl = snapshot ? snapshot.baseUrl : resolveEffectiveBaseUrl(runtimeCredentials.baseUrl ?? provider.baseUrl);
-  if (snapshot && runtimeCredentials.baseUrl && resolveEffectiveBaseUrl(runtimeCredentials.baseUrl) !== snapshot.baseUrl) {
+  if (snapshot && resolveEffectiveBaseUrl(snapshot.baseUrl) !== snapshot.baseUrl) throw new Error("任务保存的服务地址与当前部署配置不符。");
+  if (!scoped && snapshot && runtimeCredentials.baseUrl && resolveEffectiveBaseUrl(runtimeCredentials.baseUrl) !== snapshot.baseUrl) {
     throw new Error("此任务属于原模型服务，请切回原服务后继续，或创建新任务。");
   }
   const runtimeModels = hydrateProviderModels<{ capabilities: any }>(provider.models) as unknown as RuntimeProviderModel[];
@@ -406,7 +420,7 @@ export async function getProviderAdapter(providerId?: string, snapshot?: Provide
     runtimeProvider.textProtocol = "chat_completions";
     runtimeProvider.structuredOutputMode = "json_schema";
   } else if (!snapshot && (provider.textProtocol === "auto" || options.forceCompatibilityCheck)) {
-    runtimeProvider.textModelSettings = await prepareTextCompatibility(runtimeProvider, apiKey, options);
+    runtimeProvider.textModelSettings = await prepareTextCompatibility(runtimeProvider, apiKey, { ...options, textModelIds: options.textModelIds ?? (type?.startsWith("image_") ? [] : undefined) });
     runtimeProvider.textProtocol = "auto";
     if (options.forceCompatibilityCheck && provider.textProtocol !== "auto" && Object.keys(runtimeProvider.textModelSettings).length) {
       await prisma.providerConfig.update({ where: { id: provider.id }, data: { textProtocol: "auto" } });
@@ -418,4 +432,27 @@ export async function getProviderAdapter(providerId?: string, snapshot?: Provide
     apiKey,
     adapter: new OpenAICompatibleAdapter(baseUrl, apiKey, { ...textSettings(runtimeProvider), imageProtocol: snapshot?.imageProtocol ?? resolveImageProtocol(baseUrl), imageModelSettings: runtimeProvider.imageModelSettings, legacyImageRouting: Boolean(snapshot && !snapshot.imageModelSettings), onImageSuccess: (model, settings) => rememberImageCompatibility(runtimeProvider, apiKey, model, settings).catch(() => undefined) }),
   };
+}
+
+export function getModelTypeAdapter(type: ModelType, snapshot?: ProviderSnapshot) {
+  return getProviderAdapter(undefined, snapshot, { type });
+}
+
+// A workflow freezes its participating services before it dispatches any requests.
+export async function snapshotWorkflowProviders(primary: ModelType, otherTypes: ModelType[] = []) {
+  const frozen = getRequestProviderCredentials().providerSnapshot;
+  if (frozen) return frozen;
+  const first = await getModelTypeAdapter(primary);
+  const root = snapshotProvider(first.provider);
+  const snapshots = new Map([[root.id, root]]);
+  if (!otherTypes.length) return root;
+  const activeId = first.provider.isActive ? root.id : (await prisma.providerConfig.findFirst({ where: { isActive: true }, select: { id: true } }))?.id;
+  for (const type of otherTypes) {
+    const id = routedProviderId(type) || activeId;
+    if (id === root.id) continue;
+    const other = (id && snapshots.get(id)) || snapshotProvider((await getProviderAdapter(id || undefined, undefined, { type })).provider);
+    snapshots.set(other.id, other);
+    (root.byType ??= {})[type] = other;
+  }
+  return root;
 }

@@ -53,6 +53,7 @@ export function ConfigureProject({ project, simpleFlow=false }: { project: Proje
   const [category, setCategory] = useState<keyof typeof categoryProfiles | "auto">(snapshot.commerceCategory || "auto");
   const [analyzing, setAnalyzing] = useState(!brief);
   const [error, setError] = useState("");
+  const [missingProviderId, setMissingProviderId] = useState("");
   const [errorCode, setErrorCode] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const [retryUncertain, setRetryUncertain] = useState(false);
@@ -66,13 +67,13 @@ export function ConfigureProject({ project, simpleFlow=false }: { project: Proje
   async function analyze(force = false, resume = false) {
     if (analysisPending.current) return;
     analysisPending.current = true;
-    setAnalyzing(true); setAnalysisSeconds(0); setError(""); setErrorCode("");
+    setAnalyzing(true); setAnalysisSeconds(0); setError(""); setErrorCode(""); setMissingProviderId("");
     try {
       const result: Brief = await data(await fetch(`/api/projects/${project.id}/brief`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force, resume, retryUncertain }) }));
       setBrief(result);
       if (!confirmed && !dirty.current.has("name")) setName(result.name);
       if (!confirmed && !dirty.current.has("description")) setDescription(result.description);
-    } catch (e) { setError(requestErrorMessage(e)); setErrorCode(e instanceof ApiRequestError ? e.code : ""); setUncertain(e instanceof ApiRequestError ? e.code === "BRIEF_UNCERTAIN" : true); }
+    } catch (e) { setError(requestErrorMessage(e)); setMissingProviderId(e instanceof ApiRequestError ? e.providerId || "" : ""); setErrorCode(e instanceof ApiRequestError ? e.code : ""); setUncertain(e instanceof ApiRequestError ? e.code === "BRIEF_UNCERTAIN" : true); }
     finally { analysisPending.current = false; setAnalyzing(false); setRetryUncertain(false); }
   }
   useEffect(() => {
@@ -126,7 +127,7 @@ export function ConfigureProject({ project, simpleFlow=false }: { project: Proje
           {!!brief?.recognition?.corrections?.length && <details className="mt-3 text-xs text-muted-foreground"><summary>查看本次复核修正</summary><ul className="mt-2 list-disc space-y-1 pl-4">{brief.recognition.corrections.map((text, i) => <li key={i}>{text}</li>)}</ul></details>}
           {brief && !brief.recognition && <p className="mt-3 text-xs text-muted-foreground">此历史结果未记录识别模型，可点击重新识别。</p>}
           {(confirmed || dirty.current.size > 0) && <p className="mt-2 text-xs text-muted-foreground">重新识别会保留已确认或手动修改的内容。</p>}
-          {error && <div className="mt-3 space-y-3"><p className="text-muted-foreground">{error}</p>{uncertain && <label className="flex items-start gap-2"><input type="checkbox" checked={retryUncertain} onChange={e => setRetryUncertain(e.target.checked)}/>重新请求结果不确定的分析，可能产生额外费用（已保存结果会复用）</label>}{errorCode !== "PROVIDER_CREDENTIALS_MISSING" && <Button variant="outline" size="sm" disabled={analyzing || busy || (uncertain && !retryUncertain)} onClick={() => analyze(false, true)}>重试分析</Button>}<Link href="/settings/providers" className="ml-3 underline">{errorCode === "PROVIDER_CREDENTIALS_MISSING" ? "配置当前浏览器的密钥" : "检查 AI 配置"}</Link></div>}
+          {error && <div className="mt-3 space-y-3"><p className="text-muted-foreground">{error}</p>{uncertain && <label className="flex items-start gap-2"><input type="checkbox" checked={retryUncertain} onChange={e => setRetryUncertain(e.target.checked)}/>重新请求结果不确定的分析，可能产生额外费用（已保存结果会复用）</label>}{errorCode !== "PROVIDER_CREDENTIALS_MISSING" && <Button variant="outline" size="sm" disabled={analyzing || busy || (uncertain && !retryUncertain)} onClick={() => analyze(false, true)}>{errorCode === "PROVIDER_COMPATIBILITY_TIMEOUT" ? "重新探测并继续分析" : "重试分析"}</Button>}<Link href={missingProviderId ? `/settings/providers?provider=${encodeURIComponent(missingProviderId)}#provider-api-key` : "/settings/providers"} className="ml-3 underline">{errorCode === "PROVIDER_CREDENTIALS_MISSING" ? "配置当前浏览器的密钥" : "检查 AI 配置"}</Link></div>}
           {!!brief?.uncertainties.length && <ul className="mt-3 list-disc space-y-1 pl-4 text-muted-foreground">{brief.uncertainties.map((text, i) => <li key={i}>{text}</li>)}</ul>}
         </div>
         <fieldset disabled={busy} className="space-y-5">

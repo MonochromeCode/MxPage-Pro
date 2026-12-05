@@ -37,6 +37,14 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     await until(async () => { try { return (await fetch(`${url}/settings/providers`)).ok; } catch { return false; } });
     browser = await chromium.launch({ ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' }), headless: true, args: ['--no-proxy-server'] });
     const page = await browser.newPage(); page.setDefaultTimeout(30000);
+    const dialog = page.getByRole('dialog');
+    async function closeEditor() {
+      if (await dialog.isVisible()) await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    }
+    async function editProvider(label) {
+      await closeEditor();
+      await page.getByRole('button', { name: '编辑 ' + label, exact: true }).click();
+    }
     async function choose(id, label) { await page.locator(id).click(); await page.getByRole('option', { name: label, exact: true }).click(); }
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     let pending = 0, peak = 0, failed = false;
@@ -65,13 +73,26 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     await page.getByText('已保存；新任务生效', { exact: true }).waitFor();
     await page.reload();
     assert.equal(await page.locator('#text-protocol, #structured-output-mode').count(), 0, 'no manual compatibility controls');
-    await page.getByText('优先使用官方接口，自动适配兼容服务。切换模型后，首次使用时自动检查连接。', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '添加', exact: true }).waitFor();
+    assert.equal(await page.locator('#provider-api-key').count(), 0, 'editor is absent from the settings page');
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+    assert.equal(await dialog.getByLabel('服务名称').inputValue(), '');
+    assert.equal(await dialog.getByLabel('API Key').inputValue(), '');
+    await closeEditor();
     assert.equal(await page.locator('#default-model-image_gen').textContent(), 'gpt-image-B');
     await choose('#default-model-vision', 'gpt-text-B');
-    await choose('#provider-history', `Second mock / ${provider.baseUrl}`);
-    assert.equal(await page.locator('#default-model-text').textContent(), 'gpt-text-A');
+    await editProvider(`Second mock / ${provider.baseUrl}`);
+    assert.equal(await page.locator('#default-model-text').textContent(), 'gpt-text-B', 'viewing history does not change role routing');
+    await closeEditor();
+    await choose('#default-provider-text', 'Other origin mock / ' + otherProvider.baseUrl);
+    await choose('#default-model-text', 'gpt-text-B');
+    await until(async () => (await db.modelProfile.findFirst({ where: { providerConfigId: otherProvider.id, isDefaultPlanning: true } })).modelId === 'gpt-text-B');
+    await page.reload();
+    assert.match(await page.locator('#default-provider-text').textContent(), /Other origin mock/);
+    assert.match(await page.locator('#default-provider-image_gen').textContent(), /跟随当前服务/);
+    await choose('#default-provider-text', '跟随当前服务（Browser mock）');
     await until(() => pending === 0);
-    await choose('#provider-history', `Browser mock / ${provider.baseUrl}`);
+    await editProvider(`Browser mock / ${provider.baseUrl}`);
     assert.equal(await page.locator('#default-model-vision').textContent(), 'gpt-text-B');
     let discoveryFails = false, saveFails = false;
     await page.route('**/api/providers/discover-models', route => discoveryFails
@@ -106,6 +127,7 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     }
     discoveryFails = false; saveFails = false;
     await page.reload();
+    await editProvider('Browser mock / ' + provider.baseUrl);
     assert.equal(await page.locator('#provider-api-key').inputValue(), 'mock-browser-key');
     models.push({ modelId: 'gpt-image-2', label: 'gpt-image-2', roles: {}, capabilities: { image_gen: true, image_edit: true } });
     await page.getByRole('button', { name: '仅刷新模型列表', exact: true }).click();
@@ -114,51 +136,105 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     assert.equal(await db.modelProfile.count({ where: { providerConfigId: provider.id } }), 5);
     assert.equal(await page.locator('#default-model-text').textContent(), 'gpt-text-B');
     assert.equal(await page.locator('#default-model-image_gen').textContent(), 'gpt-image-B');
+    await closeEditor();
     for (const id of ['#default-model-image_gen', '#default-model-image_edit']) {
       await page.locator(id).click();
       await page.getByRole('option', { name: 'gpt-image-2', exact: true }).waitFor();
       await page.keyboard.press('Escape');
     }
-    await choose('#provider-history', `Second mock / ${provider.baseUrl}`);
+    await editProvider(`Second mock / ${provider.baseUrl}`);
+    await page.locator('#provider-api-key').fill('second-mock-key');
     await page.getByRole('button', { name: '仅刷新模型列表', exact: true }).click();
     await page.getByText('模型列表已刷新并保存：共 5 个，图像生成 3 个。未发送文本、识图或生图请求。', { exact: true }).waitFor();
     assert.equal((await db.providerConfig.findFirst({ where: { isActive: true } })).id, provider.id, 'refreshing history does not switch the active service');
     assert.equal(probes, 1);
-    await choose('#provider-history', `Browser mock / ${provider.baseUrl}`);
+    await editProvider(`Browser mock / ${provider.baseUrl}`);
+    await closeEditor();
+    const list = page.getByRole('region', { name: '已保存的模型提供商' });
+    const rows = list.locator('ul').first().locator(':scope > li');
+    assert.equal(await rows.count(), 3);
+    const checked = [];
+    let rejectSecond = true;
+    await page.route('**/api/providers/test', async route => {
+      const { name, baseUrl, apiKey } = route.request().postDataJSON();
+      assert.equal(baseUrl, provider.baseUrl);
+      assert.equal(apiKey, name === 'Browser mock' ? 'mock-browser-key' : 'second-mock-key');
+      checked.push(name);
+      if (name === 'Second mock' && rejectSecond) return route.fulfill({ status: 403, json: { success: false, error: { message: '服务拒绝访问' } } });
+      return route.fulfill({ json: { success: true, data: { ok: true, modelCount: 5 } } });
+    });
+    await list.getByRole('button', { name: '一键探测全部' }).click();
+    await list.getByText('已跳过，请先保存此服务的密钥').waitFor();
+    await list.getByText('模型服务鉴权失败，请检查 API 配置。').waitFor();
+    await list.getByText('目录连接成功，返回 5 个模型').waitFor();
+    assert.deepEqual(checked.slice().sort(), ['Browser mock', 'Second mock']);
+    rejectSecond = false;
+    await rows.filter({ hasText: 'Second mock' }).getByRole('button', { name: '探测', exact: true }).click();
+    await rows.filter({ hasText: 'Second mock' }).getByText('目录连接成功，返回 5 个模型').waitFor();
+    assert.equal(checked.length, 3);
+    assert.deepEqual(await readCredentials(), savedCredentials);
     await page.screenshot({ path: 'test-output/provider-browser/settings.png', fullPage: true });
-    await choose('#provider-history', `Other origin mock / ${otherProvider.baseUrl}`);
+    await editProvider(`Other origin mock / ${otherProvider.baseUrl}`);
     assert.equal(await page.locator('#provider-api-key').inputValue(), '', 'different service never inherits the previous key');
     assert.deepEqual(await readCredentials(), savedCredentials, 'viewing history does not switch runtime credentials');
-    await choose('#provider-history', `Browser mock / ${provider.baseUrl}`);
+    await editProvider(`Browser mock / ${provider.baseUrl}`);
     assert.equal(await page.locator('#provider-api-key').inputValue(), 'mock-browser-key');
     await page.locator('#provider-base-url').fill('https://new-mock.invalid/v1');
     assert.equal(await page.locator('#provider-api-key').inputValue(), '', 'editing the endpoint clears the draft key');
-    await choose('#provider-history', `Other origin mock / ${otherProvider.baseUrl}`);
+    await editProvider(`Other origin mock / ${otherProvider.baseUrl}`);
     await page.getByRole('button', { name: '切换为当前服务', exact: true }).click();
     await page.getByRole('button', { name: '当前使用中', exact: true }).waitFor();
     assert.deepEqual(await readCredentials(), { baseUrl: otherProvider.baseUrl, apiKey: '' }, 'activation never routes a new service through the old endpoint/key');
+    await closeEditor();
+    await choose('#default-provider-vision', 'Other origin mock / ' + otherProvider.baseUrl);
+    await editProvider('Browser mock / ' + provider.baseUrl);
+    await page.getByRole('button', { name: '切换为当前服务', exact: true }).click();
+    await page.getByRole('button', { name: '当前使用中', exact: true }).waitFor();
     const project = await db.project.create({ data: { name: 'Missing credential fixture', platform: 'general_ecommerce', style: 'generic_clean', assets: { create: { type: 'MAIN', fileName: 'fixture.png', filePath: 'fixture.png', mimeType: 'image/png' } } } });
     await page.route('**/api/files/fixture.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aMssAAAAASUVORK5CYII=', 'base64') }));
     const briefUrl = `/api/projects/${project.id}/brief`;
     const missingResponse = page.waitForResponse(response => new URL(response.url()).pathname === briefUrl);
     await page.goto(`${url}/projects/${project.id}/configure`);
     assert.equal((await missingResponse).status(), 400);
-    await page.getByText(/当前浏览器未提供此服务的 API Key/).waitFor();
+    await page.getByText(/此步骤需要 other-mock\.invalid 的 API Key/).waitFor();
     await page.getByRole('link', { name: '配置当前浏览器的密钥', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '重试分析', exact: true }).count(), 0);
     assert.equal((await db.project.findUniqueOrThrow({ where: { id: project.id } })).modelSnapshot, null);
     await page.screenshot({ path: 'test-output/provider-browser/missing-credentials.png', fullPage: true });
-    // Verify the automatic first request carries the browser key after a full reload.
-    await page.evaluate(baseUrl => localStorage.setItem('mxpage:provider-credentials:v1', JSON.stringify({ apiKey: 'restored-mock-key', baseUrl })), otherProvider.baseUrl);
+    await page.getByRole('link', { name: '配置当前浏览器的密钥' }).click();
+    assert.equal(await page.locator('#provider-base-url').inputValue(), otherProvider.baseUrl);
+    await page.locator('#provider-api-key').fill('restored-mock-key');
+    await page.getByRole('button', { name: '仅保存此服务密钥' }).click();
+    await page.getByText('已将此服务的密钥保存到当前浏览器。').waitFor();
+    assert.deepEqual(await readCredentials(), savedCredentials, 'saving the vision key keeps the other active key');
     let restoredRequests = 0;
     await page.route(`**${briefUrl}`, route => {
-      assert.equal(route.request().headers()['x-mxpage-api-key'], 'restored-mock-key');
+      const headers = route.request().headers();
+      assert.equal(JSON.parse(headers['x-mxpage-provider-routes']).vision, otherProvider.id);
+      assert.equal(JSON.parse(decodeURIComponent(headers['x-mxpage-provider-keys']))[otherProvider.id].apiKey, 'restored-mock-key');
       restoredRequests++;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, data: { name: 'Mock cup', description: 'Mock only', visualDirection: '', uncertainties: [] } }) });
     });
-    await page.reload();
+    await page.goto(url + '/projects/' + project.id + '/configure');
     await page.getByText('历史预填，建议重新识别', { exact: true }).waitFor();
     assert.equal(restoredRequests, 1);
+    await page.goto(url + '/settings/providers');
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+    assert.equal(await dialog.getByLabel('API Key').inputValue(), '', 'new provider never inherits a saved key');
+    await dialog.getByLabel('服务名称').fill('New catalog');
+    await dialog.getByLabel('服务地址（baseURL）').fill('https://added-mock.invalid/v1');
+    await dialog.getByLabel('API Key').fill('added-mock-key');
+    discoveryFails = true;
+    await dialog.getByRole('button', { name: '添加提供商' }).click();
+    await dialog.getByRole('status').filter({ hasText: '401' }).waitFor();
+    assert.equal(await db.providerConfig.count(), 3);
+    discoveryFails = false;
+    await dialog.getByRole('button', { name: '添加提供商' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await list.getByText('New catalog', { exact: true }).waitFor();
+    assert.equal(await db.providerConfig.count(), 4);
+    assert.equal((await db.providerConfig.findFirstOrThrow({ where: { isActive: true } })).id, provider.id);
+    assert.deepEqual(await readCredentials(), savedCredentials);
     assert.deepEqual(errors, []);
     console.log('PASS: serialized saves, failure rollback, image options, catalog refresh, auth failure credential preservation, service switching and brief credential errors/reload');
   } finally {

@@ -723,7 +723,7 @@ async function decidePreviewConfigWithAi(
     throw new Error("请先完成商品分析，再进行页面规划。");
   }
 
-  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { textModelIds: preferredModelId ? [preferredModelId] : undefined });
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "text", textModelIds: preferredModelId ? [preferredModelId] : undefined });
   const model = pickMultimodalPlanningModel(provider.models, preferredModelId);
 
   if (!model) {
@@ -790,7 +790,7 @@ export async function planSections(
     throw new Error("请先完成商品分析，再进行页面规划。");
   }
 
-  const { provider, adapter } = await getProviderAdapter();
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "text" });
   const model = pickMultimodalPlanningModel(provider.models, options?.modelId);
 
   if (!model) {
@@ -1004,7 +1004,7 @@ export async function regenerateVisualStyleGuide(projectId: string, preferredMod
     throw new Error("Please finish product analysis before generating the visual style guide.");
   }
 
-  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { textModelIds: preferredModelId ? [preferredModelId] : undefined });
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "text", textModelIds: preferredModelId ? [preferredModelId] : undefined });
   const model = pickMultimodalPlanningModel(provider.models, preferredModelId);
 
   if (!model) {

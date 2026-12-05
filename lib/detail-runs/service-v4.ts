@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import sharp from "sharp";
 import { prisma } from "@/lib/db/prisma";
-import { getProviderAdapter, snapshotProvider, type ProviderSnapshot } from "@/lib/services/provider-service";
+import { getProviderAdapter, snapshotWorkflowProviders, type ProviderSnapshot } from "@/lib/services/provider-service";
 import { runWithProviderCredentials, type RequestProviderCredentials } from "@/lib/services/provider-runtime";
 import { readStorageFile, saveGeneratedImage } from "@/lib/storage/asset-manager";
 import { detailRunInputSchema, socialPostSchema, type DetailRunInput } from "./contracts";
@@ -158,11 +158,11 @@ export async function createV4DetailRun(projectId: string, raw: unknown, credent
   const snapshot = project.modelSnapshot as { workType?: string; translationReady?: boolean } | null;
   if (snapshot?.workType === "translation" || snapshot?.translationReady) throw new Error("翻译项目请在详情页翻译入口处理。");
   if (!project.assets.length && input.mode !== "xhs") throw new Error("请先上传商品素材。");
-  const { provider } = await getProviderAdapter();
-  const planningModelId = selectModel(provider.models, "planning", undefined, project.assets.length > 0);
-  const heroModelId = input.heroCount ? selectModel(provider.models, "hero") : undefined;
-  const imageModelId = input.detailCount ? selectModel(provider.models, "detail") : heroModelId!;
-  const providerSnapshot = snapshotProvider(provider);
+  const providerSnapshot = await snapshotWorkflowProviders("text", ["image_gen"]);
+  const imageProvider = providerSnapshot.byType?.image_gen ?? providerSnapshot;
+  const planningModelId = selectModel(providerSnapshot.models, "planning", undefined, project.assets.length > 0);
+  const heroModelId = input.heroCount ? selectModel(imageProvider.models, "hero") : undefined;
+  const imageModelId = input.detailCount ? selectModel(imageProvider.models, "detail") : heroModelId!;
   const xhsPromptPack = input.mode === "xhs" ? createXhsPromptPack(project.description || "") : undefined;
   const checkpoint: V4Checkpoint = { workflowVersion: 4, stage: "PREPARE", images: [], imageReviews: {}, answers: [], attempts: {}, timings: {}, ...(input.mode !== "xhs" ? { promptReview: { revision: 0, pages: [] }, pagePatternVersion: PAGE_PATTERN_VERSION, categoryProfileVersion: CATEGORY_PROFILE_VERSION } : {}) };
   let run;
@@ -224,7 +224,7 @@ export async function controlV4DetailRun(projectId: string, runId: string, actio
     // Validate the task's original provider before accepting approval; saving drafts needs no credentials.
     if (confirm) {
       const snapshot = (run.input as { providerSnapshot?: ProviderSnapshot }).providerSnapshot;
-      await getProviderAdapter(snapshot?.id, snapshot, { legacyTextProtocol: !snapshot });
+      await getProviderAdapter(snapshot?.id, snapshot, { type: "image_gen", legacyTextProtocol: !snapshot });
     }
     cp.promptReview = { revision: review.revision + 1, pages: review.pages.map((page, index) => ({ ...page, prompt: body.pages[index].prompt })), ...(confirm ? { approvedAt: new Date().toISOString(), confirmationId: body.confirmationId } : {}) };
     const accepted = await prisma.$transaction(async tx => {
@@ -392,7 +392,11 @@ async function executeV4(runId: string) {
     const snapshot = current.modelSnapshot as { creativePreferences?: { userDirection?: string } } | null;
     const userInstruction = input.instruction || snapshot?.creativePreferences?.userDirection || "";
     const providerContext = await getProviderAdapter(input.providerSnapshot?.id, input.providerSnapshot, { legacyTextProtocol: !input.providerSnapshot });
-    const { adapter, provider, apiKey } = providerContext;
+    const { provider, apiKey } = providerContext;
+    const imageContext = input.providerSnapshot?.byType?.image_gen
+      ? await getProviderAdapter(undefined, input.providerSnapshot.byType.image_gen)
+      : providerContext;
+    const { adapter } = imageContext;
     const { product: productImages, style: styleImages } = workflowReferenceAssets(current.assets);
     const images = await Promise.all(productImages.map(a => imageData(a.id, projectId)));
     const visualImages = [...images, ...await Promise.all(styleImages.map(a => imageData(a.id, projectId)))];

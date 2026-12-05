@@ -550,14 +550,13 @@ function composeSectionSvg(params: {
 
 async function generateSvgFallback(params: {
   section: PageSection;
-  adapter: AdapterContext;
-  provider: ProviderContext;
   referenceAssets: AssetRecord[];
   aspectRatio: SectionImageAspectRatio;
   contentLanguage: ContentLanguage;
   signal?: AbortSignal;
 }) {
-  const modelCandidates = buildSvgModelCandidates(params.provider);
+  const planning = await getProviderAdapter(undefined, undefined, { type: "text" });
+  const modelCandidates = buildSvgModelCandidates(planning.provider);
   if (!modelCandidates.length) {
     throw new Error("当前 Provider 没有可用于 SVG 兜底预览的文本模型。");
   }
@@ -565,7 +564,7 @@ async function generateSvgFallback(params: {
   const selectedAssets = params.referenceAssets.slice(0, 4);
   const imageInputs = await Promise.all(selectedAssets.map((asset) => assetToDataUrl(asset)));
   const layoutSpec = await generateSvgLayoutSpec({
-    adapter: params.adapter,
+    adapter: planning.adapter,
     candidateModels: modelCandidates,
     userPrompt: buildSectionSvgLayoutPrompt(
       params.section,
@@ -640,7 +639,7 @@ async function generateSectionImageInternal(
     throw new Error("当前模块图仍在生成中，请等待这一轮完成后再试。");
   }
 
-  const generationProvider = await getProviderAdapter();
+  const generationProvider = await getProviderAdapter(undefined, undefined, { type: "image_gen" });
   const task = await createTask({
     projectId,
     sectionId,
@@ -696,8 +695,6 @@ async function generateSectionImageInternal(
           project.platform,
         );
     const prompt = await buildVisualPromptWithAgent({
-      provider,
-      adapter,
       mode: "ecommerce_section",
       title: section.title,
       goal: section.goal,
@@ -780,8 +777,6 @@ async function generateSectionImageInternal(
 
       const fallback = await generateSvgFallback({
         section,
-        adapter,
-        provider,
         referenceAssets: effectiveReferenceAssets,
         aspectRatio: sectionAspectRatio,
         contentLanguage: generationSettings.contentLanguage,
@@ -928,7 +923,7 @@ export async function editSectionImage(
     throw new Error("当前模块还没有可编辑的底图，请先生成一张模块图。");
   }
 
-  const { provider, adapter } = await getProviderAdapter();
+  const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "image_edit" });
   const generationSettings = getGenerationSettings(project);
   const visualStyleGuide = getProjectVisualStyleGuide(project);
   const generationRequirements = readGenerationRequirements(project.analysis?.normalizedResult);
@@ -997,8 +992,6 @@ export async function editSectionImage(
       ? `${basePrompt}\n\nUser requested edit (follow this request while preserving the product identity and all unsupported facts):\n${options.instruction.trim()}`
       : basePrompt;
     const plannedPrompt = editMode === "translate" ? buildTranslationPrompt(effectiveContentLanguage, options?.instruction) : await buildVisualPromptWithAgent({
-      provider,
-      adapter,
       mode: "image_edit",
       title: section.title,
       goal: section.goal,
@@ -1091,8 +1084,6 @@ export async function editSectionImage(
 
       const fallback = await generateSvgFallback({
         section,
-        adapter,
-        provider,
         referenceAssets: productReferenceAssets,
         aspectRatio: sectionAspectRatio,
         contentLanguage: generationSettings.contentLanguage,

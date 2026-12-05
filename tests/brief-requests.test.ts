@@ -117,13 +117,15 @@ test("brief route reports missing browser credentials before dispatch and leaves
   const payload = await response.json();
   assert.equal(payload.error.code, "PROVIDER_CREDENTIALS_MISSING");
   assert.match(payload.error.message, /当前浏览器.*API Key/);
-  assert.deepEqual(payload.error.details, { source: "local" });
+  const provider = await db.providerConfig.findFirstOrThrow({ where: { isActive: true } });
+  assert.deepEqual(payload.error.details, { source: "local", providerId: provider.id, providerHost: "brief.test" });
   assert.equal(calls.length, 0);
   assert.equal((await db.project.findUniqueOrThrow({ where: { id } })).modelSnapshot, null);
 
   const restored = await POST(new NextRequest(`http://localhost/api/projects/${id}/brief`, {
     method: "POST", body: JSON.stringify({ initialOnly: true }),
-    headers: { "x-mxpage-api-key": credentials.apiKey, "x-mxpage-base-url": credentials.baseUrl },
+    headers: { "x-mxpage-api-key": credentials.apiKey, "x-mxpage-base-url": credentials.baseUrl,
+      "x-mxpage-provider-keys": encodeURIComponent(JSON.stringify({ [provider.id]: { baseUrl: credentials.baseUrl, apiKey: "" } })) },
   }), { params: { id } });
   assert.equal(restored.status, 200);
   assert.equal(calls.length, 1, "supplying credentials sends the first request, with no implicit retry");

@@ -4,6 +4,14 @@ import { nativePathPrefix, textProtocolOrder, type ResolvedTextSettings, type Te
 
 const probeImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAMUlEQVRIie3QMQ0AAAjAMPybBgm7+FoDSzb7bASKRcmiZFGyKFmULEoWJYuSRel90QGLVfSmL9cHVAAAAABJRU5ErkJggg==";
 
+const probeTimeoutMs = 60_000;
+
+function probeTimeoutError() {
+  return Object.assign(new Error("模型连接检查在 60 秒内未收到完整结果。请先核对服务商的调用记录，再决定是否重新探测。重新探测可能产生费用。"), {
+    name: "TimeoutError", code: "PROVIDER_COMPATIBILITY_TIMEOUT",
+  });
+}
+
 // Only definitive rejections can advance a lightweight probe. Never use this
 // negotiation loop for business requests or after an uncertain/accepted response.
 function rejectionKind(error: unknown): "endpoint" | "format" | "stream" | undefined {
@@ -26,12 +34,14 @@ export async function detectTextCompatibility(input: { baseUrl: string; apiKey: 
     return { textProtocol: protocol, structuredOutputMode: "json_schema", ...(prefix ? { nativePathPrefix: prefix } : {}) };
   };
   let settings = settingsFor(protocols[0]);
-  const signal = AbortSignal.timeout(45000);
+  const deadline = Date.now() + probeTimeoutMs;
   // Bounded lightweight checks only. Existing cached configurations bypass this.
   for (let attempt = 0; attempt < 12; attempt++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw probeTimeoutError();
     try {
       await callText({
-        ...input, ...settings, signal, timeoutMs: 15000, maxOutputTokens: 128,
+        ...input, ...settings, timeoutMs: remainingMs, timeoutError: probeTimeoutError, maxOutputTokens: 128,
         system: "This is a connection test. Return only the requested JSON object.",
         input: 'Return {"status":"OK"}.', schema: z.object({ status: z.literal("OK") }),
         images: input.vision ? [probeImage] : undefined,

@@ -60,7 +60,7 @@ async function analyze(projectId: string, { force = false, initialOnly = false, 
   if (!force && cachedHash === sourceHash && cached.success && (initialOnly || cached.data.recognition?.reviewed)) return cached.data;
   if (!assets.length) throw new Error("请先上传商品图片。");
   const execution = !force && snapshot.creationBriefExecution?.sourceHash === sourceHash ? snapshot.creationBriefExecution as { sourceHash: string; modelId: string; providerSnapshot: ProviderSnapshot } : undefined;
-  const { provider, apiKey } = await getProviderAdapter(execution?.providerSnapshot?.id, execution?.providerSnapshot);
+  const { provider, apiKey } = await getProviderAdapter(execution?.providerSnapshot?.id, execution?.providerSnapshot, { type: "vision" });
   const modelId = execution?.modelId || selectModel(provider.models, "analysis");
   const creationBriefExecution = execution || { sourceHash, modelId, providerSnapshot: snapshotProvider(provider) };
   const images = await assetImages(projectId, assets);

@@ -1,3 +1,4 @@
+import { providerCredentialFingerprint } from "@/lib/services/provider-runtime";
 import { callText } from "@/lib/ai/text-transport";
 import { parseBase64DataUrl } from "@/lib/utils/image-data-url";
 import { textEndpoint, normalizeOpenAiBaseUrl, type TextSettings } from "@/lib/ai/text-protocol";
@@ -410,6 +411,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       const upstreamModel = tryParseJsonBody(body)?.model;
       if (!options?.suppressUsageLog) {
         await logApiUsage({
+          credentialFingerprint: providerCredentialFingerprint(this.apiKey),
           providerBaseUrl: normalizeBaseUrl(this.baseUrl),
           endpoint: url,
           method,
@@ -437,6 +439,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     } catch (error) {
       if (!options?.suppressUsageLog) {
         await logApiUsage({
+          credentialFingerprint: providerCredentialFingerprint(this.apiKey),
           providerBaseUrl: normalizeBaseUrl(this.baseUrl),
           endpoint: url,
           method,
@@ -563,6 +566,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         : null;
 
     await logApiUsage({
+      credentialFingerprint: providerCredentialFingerprint(this.apiKey),
       providerBaseUrl: normalizeBaseUrl(this.baseUrl),
       endpoint: urls[0],
       finalEndpoint: lastUrl,
@@ -695,6 +699,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
 
     if (finalSuccess) {
       await logApiUsage({
+        credentialFingerprint: providerCredentialFingerprint(this.apiKey),
         providerBaseUrl: normalizeBaseUrl(this.baseUrl),
         endpoint: finalSuccess.url,
         finalEndpoint: finalSuccess.url,
@@ -723,6 +728,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       .join(" | ");
 
     await logApiUsage({
+      credentialFingerprint: providerCredentialFingerprint(this.apiKey),
       providerBaseUrl: normalizeBaseUrl(this.baseUrl),
       endpoint: attempts[attempts.length - 1] ?? `${base}/v1${path}`,
       finalEndpoint: attempts[attempts.length - 1] ?? `${base}/v1${path}`,
@@ -888,10 +894,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async testConnection() {
-    await this.listModels();
+    const models = await this.listModels();
     return {
       ok: true,
       providerLabel: normalizeBaseUrl(this.baseUrl),
+      modelCount: models.length,
     };
   }
 

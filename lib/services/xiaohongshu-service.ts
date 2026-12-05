@@ -282,10 +282,6 @@ function imageResultToUrl(result: ImageGenerationResult) {
   throw new Error("图像模型没有返回可用图片。");
 }
 
-function unique(values: Array<string | null | undefined>) {
-  return values.filter((value, index, array): value is string => Boolean(value) && array.indexOf(value) === index);
-}
-
 function getImageGenerationModels(provider: Awaited<ReturnType<typeof getProviderAdapter>>["provider"]) { return [selectModel(provider.models, "hero")]; }
 function getImageEditModels(provider: Awaited<ReturnType<typeof getProviderAdapter>>["provider"]) { return [selectModel(provider.models, "edit")]; }
 

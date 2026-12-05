@@ -6,5 +6,3 @@ export const visualPromptAgentSchema = z.object({
   negativePrompt: z.string().default(""),
   qualityChecklist: z.array(z.string()).default([]),
 });
-
-export type VisualPromptAgentResult = z.infer<typeof visualPromptAgentSchema>;

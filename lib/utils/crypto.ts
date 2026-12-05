@@ -16,18 +16,3 @@ export function encryptSecret(value: string) {
   const tag = cipher.getAuthTag();
   return [iv.toString("hex"), tag.toString("hex"), encrypted.toString("hex")].join(":");
 }
-
-export function decryptSecret(value: string) {
-  const [ivHex, tagHex, encryptedHex] = value.split(":");
-  if (!ivHex || !tagHex || !encryptedHex) {
-    throw new Error("Invalid encrypted secret payload.");
-  }
-
-  const decipher = crypto.createDecipheriv(algorithm, getKey(), Buffer.from(ivHex, "hex"));
-  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(encryptedHex, "hex")),
-    decipher.final(),
-  ]);
-  return decrypted.toString("utf8");
-}

@@ -106,35 +106,6 @@ export function ThemeToggle() {
   );
 }
 
-export function FloatingThemeToggle() {
-  const { isDark, toggle } = useThemeMode();
-
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      className={cn(
-        "group inline-flex h-12 w-12 items-center justify-center rounded-2xl border text-sm shadow-lg backdrop-blur-xl transition-all duration-200",
-        "border-border bg-card text-foreground hover:bg-accent",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      )}
-      aria-label={isDark ? "切换到白天风格" : "切换到黑夜风格"}
-      title={isDark ? "切换到白天风格" : "切换到黑夜风格"}
-    >
-      <span
-        className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-full border transition-colors",
-          isDark
-            ? "border-border bg-secondary text-foreground"
-            : "border-border bg-secondary text-foreground",
-        )}
-      >
-        {isDark ? <MoonStar className="h-4 w-4" /> : <SunMedium className="h-4 w-4" />}
-      </span>
-    </button>
-  );
-}
-
 export function ThemeToaster() {
   const { theme } = useThemeMode();
   return <Toaster theme={theme} richColors position="top-right" />;

@@ -126,61 +126,6 @@ function getOutputSize(aspectRatio: SectionImageAspectRatio) {
   return "1024x1536";
 }
 
-function isStableImageModel(modelId: string) {
-  return !/(preview|experimental|beta|test)/i.test(modelId);
-}
-
-function isPreferredImageModel(modelId: string) {
-  return /(banana|nano-banana|nano banana|imagen|recraft|flux|gemini|gpt[-_\s]?image|chatgpt-image|dall[-_\s]?e|seedream|jimeng|midjourney|ideogram|hidream|kolors|wanx|cogview)/i.test(modelId);
-}
-
-function isGeminiImageModel(modelId: string) {
-  return /gemini.*image|nano-banana|banana/i.test(modelId);
-}
-
-function isOpenAiGptImageModel(modelId: string) {
-  return /(?:^|[-_\s])gpt[-_\s]?image(?:[-_\s]?(?:\d+(?:\.\d+)?|mini))?|chatgpt-image/i.test(modelId);
-}
-
-function readCapabilities(model: { capabilities: unknown }) {
-  return (model.capabilities as Record<string, boolean> | null) ?? {};
-}
-
-function hasImageCapability(model: { capabilities: unknown }) {
-  return Boolean(readCapabilities(model).image_gen);
-}
-
-function hasTextCapability(model: { capabilities: unknown }) {
-  return Boolean(readCapabilities(model).text);
-}
-
-function hasVisionCapability(model: { capabilities: unknown }) {
-  return Boolean(readCapabilities(model).vision);
-}
-
-function hasRealImageGeneration(model: { capabilities: unknown }) {
-  return readCapabilities(model).real_image_gen !== false;
-}
-
-function hasRealImageEdit(model: { capabilities: unknown }) {
-  return readCapabilities(model).real_image_edit !== false;
-}
-
-function canGenerateRealImage(model: { capabilities: unknown }) {
-  const modelId = (model as { modelId?: string }).modelId ?? "";
-  return hasImageCapability(model) && (hasRealImageGeneration(model) || isGeminiImageModel(modelId) || isOpenAiGptImageModel(modelId));
-}
-
-function canEditRealImage(model: { capabilities: unknown }) {
-  const capabilities = readCapabilities(model);
-  const modelId = (model as { modelId?: string }).modelId ?? "";
-  return (
-    (Boolean(capabilities.image_edit) && capabilities.real_image_edit !== false) ||
-    (Boolean(capabilities.image_gen) &&
-      (capabilities.real_image_gen !== false || isGeminiImageModel(modelId) || isOpenAiGptImageModel(modelId)))
-  );
-}
-
 function buildImageModelCandidates(provider: ProviderContext, options?: { preferredModelId?: string | null; edit?: boolean; regenerate?: boolean; role?: "hero" | "detail" }) {
   return [selectModel(provider.models, options?.edit ? "edit" : options?.role || "detail", options?.preferredModelId)];
 }

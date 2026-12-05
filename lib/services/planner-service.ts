@@ -373,15 +373,6 @@ type PlanningModelRecord = {
   isDefaultAnalysis?: boolean;
 };
 
-function readModelCapabilities(model: PlanningModelRecord) {
-  return (model.capabilities as Record<string, boolean> | null) ?? {};
-}
-
-function isVisionTextModel(model: PlanningModelRecord) {
-  const capabilities = readModelCapabilities(model);
-  return Boolean(capabilities.text && capabilities.vision);
-}
-
 function pickMultimodalPlanningModel(models: PlanningModelRecord[], preferredModelId?: string | null) {
   return selectModel(models, "planning", preferredModelId, true);
 }

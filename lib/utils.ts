@@ -19,11 +19,3 @@ export function formatDate(input?: string | Date | null) {
     minute: "2-digit",
   }).format(date);
 }
-
-export function safeJsonParse<T>(value: string, fallback: T): T {
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}

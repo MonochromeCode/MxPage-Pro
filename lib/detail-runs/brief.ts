@@ -18,7 +18,6 @@ const observationsSchema = z.object({ name: z.string().min(2).max(80), descripti
 const reviewSchema = observationsSchema.extend({ corrections: z.array(z.string().max(300)).max(8) });
 const storedSchema = briefSchema.extend({ version: z.literal(2).optional(), category: categorySchema.optional(), recommendedVisualDirection: z.string().optional(), recognition: z.object({ modelId: z.string(), imageCount: z.number().int(), detail: z.literal("high"), analyzedAt: z.string(), reviewed: z.boolean().optional(), detailViewCount: z.number().int().optional(), corrections: z.array(z.string()).optional() }).optional() });
 const jobs = (globalThis as typeof globalThis & { v4BriefJobs?: Map<string, Promise<z.infer<typeof storedSchema>>> }).v4BriefJobs ??= new Map();
-const normalizedModelId = (value: string) => value.toLowerCase().replace(/[^a-z0-9.]/g, "");
 type BriefOptions = { force?: boolean; resume?: boolean; initialOnly?: boolean; retryUncertain?: boolean };
 type BriefRequest = { sourceHash: string; requestId: string; stage: "识别" | "复核"; state: "running" | "completed" | "uncertain"; startedAt: number };
 const draftSchema = z.object({ sourceHash: z.string(), modelId: z.string(), observations: observationsSchema, analyzedAt: z.string() });
@@ -34,7 +33,7 @@ async function saveBriefSnapshot(projectId: string, patch: Record<string, unknow
   });
 }
 
-async function assetImages(projectId: string, assets: Array<{ id: string; filePath: string }>) {
+async function assetImages(assets: Array<{ id: string; filePath: string }>) {
   return Promise.all(assets.slice(0, 8).map(async asset => `data:image/png;base64,${(await sharp(await readStorageFile(asset.filePath)).rotate().resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true }).png().toBuffer()).toString("base64")}`));
 }
 
@@ -63,7 +62,7 @@ async function analyze(projectId: string, { force = false, initialOnly = false, 
   const { provider, apiKey } = await getProviderAdapter(execution?.providerSnapshot?.id, execution?.providerSnapshot, { type: "vision" });
   const modelId = execution?.modelId || selectModel(provider.models, "analysis");
   const creationBriefExecution = execution || { sourceHash, modelId, providerSnapshot: snapshotProvider(provider) };
-  const images = await assetImages(projectId, assets);
+  const images = await assetImages(assets);
   async function requestOnce<T>(stage: BriefRequest["stage"], work: (requestId: string) => Promise<T>, save: (value: T) => Record<string, unknown>) {
     const current = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
     const latest = (current.modelSnapshot || {}) as Record<string, any>;

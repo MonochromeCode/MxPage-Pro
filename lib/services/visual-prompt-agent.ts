@@ -39,10 +39,6 @@ type BuildVisualPromptInput = {
   signal?: AbortSignal;
 };
 
-function readCapabilities(model: ProviderModelRecord) {
-  return (model.capabilities as Record<string, boolean> | null) ?? {};
-}
-
 function pickPromptModel(provider: ProviderContext, needsVision: boolean) {
   return selectModel(provider.models, "planning", undefined, needsVision);
 }

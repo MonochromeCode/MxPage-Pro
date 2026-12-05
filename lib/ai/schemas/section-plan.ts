@@ -55,6 +55,3 @@ export const sectionPlanOutputSchema = z
     }
     return { sections: value.result.sections, visualStyleGuide: value.result.visualStyleGuide };
   });
-
-export type SectionPlanOutput = z.infer<typeof sectionPlanOutputSchema>;
-export type VisualStyleGuideOutput = z.infer<typeof visualStyleGuideSchema>;

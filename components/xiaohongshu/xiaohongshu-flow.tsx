@@ -22,7 +22,6 @@ import {
   Send,
   Sparkles,
   Star,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,7 +30,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import type { XiaohongshuPlan } from "@/lib/ai/schemas/xiaohongshu";
 import { cn } from "@/lib/utils";
-import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import {
   buildDefaultImagePrompt,
   buildXiaohongshuMarkdown,
@@ -44,7 +42,6 @@ import {
   type XiaohongshuDraft,
   type XiaohongshuGeneratedImage,
   type XiaohongshuImageAspectRatio,
-  type XiaohongshuReferenceImage,
 } from "@/components/xiaohongshu/xiaohongshu-flow-state";
 
 const steps = [
@@ -53,9 +50,6 @@ const steps = [
   { href: "/xiaohongshu/generate", label: "3 生成", description: "图像生成" },
   { href: "/xiaohongshu/edit", label: "4 修改", description: "图像编辑" },
 ];
-
-const imageCountOptions = [3, 4, 5, 6, 7, 8];
-const aspectRatioOptions: XiaohongshuImageAspectRatio[] = ["1:1", "3:4", "9:16"];
 
 type ApiPayload<T = unknown> = {
   success: boolean;
@@ -375,199 +369,6 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function XiaohongshuPlanStep() {
-  const router = useRouter();
-  const [topic, setTopic] = useState("");
-  const [imageCount, setImageCount] = useState(defaultXiaohongshuConfig.imageCount);
-  const [imageAspectRatio, setImageAspectRatio] = useState<XiaohongshuImageAspectRatio>(
-    defaultXiaohongshuConfig.imageAspectRatio,
-  );
-  const [referenceImages, setReferenceImages] = useState<XiaohongshuReferenceImage[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    void loadXiaohongshuDraftWithAssets().then((draft) => {
-      const config = normalizeXiaohongshuConfig(draft.config);
-      setTopic(draft.topic);
-      setImageCount(config.imageCount);
-      setImageAspectRatio(config.imageAspectRatio);
-      setReferenceImages(draft.referenceImages ?? []);
-    });
-  }, []);
-
-  async function handleReferenceUpload(files: FileList | null) {
-    const selectedFiles = Array.from(files ?? []).slice(0, 4);
-    if (selectedFiles.length === 0) return;
-
-    try {
-      const converted = await Promise.all(
-        selectedFiles.map(async (file) => {
-          const payload = await fileToBase64Payload(file);
-          return {
-            fileName: payload.fileName,
-            mimeType: payload.mimeType,
-            dataUrl: `data:${payload.mimeType};base64,${payload.base64Data}`,
-          };
-        }),
-      );
-      setReferenceImages(converted);
-      toast.success(`已添加 ${converted.length} 张参考图`);
-    } catch {
-      toast.error("参考图读取失败，请换一张图片重试。");
-    }
-  }
-
-  async function handlePlan() {
-    if (topic.trim().length < 2) {
-      toast.error("请输入一个更明确的选题。");
-      return;
-    }
-
-    setLoading(true);
-    const config = normalizeXiaohongshuConfig({ imageCount, imageAspectRatio });
-    const usableReferenceImages = referenceImages.filter(
-      (image) => typeof image.dataUrl === "string" && image.dataUrl.trim().length > 0,
-    );
-
-    try {
-      const response = await fetch("/api/xiaohongshu/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: topic.trim(),
-          imageCount: config.imageCount,
-          imageAspectRatio: config.imageAspectRatio,
-          images: usableReferenceImages.map((image) => image.dataUrl),
-        }),
-      });
-      const payload = await readPayload<XiaohongshuPlan>(response);
-      if (!payload.success || !payload.data) {
-        throw new Error(payload.error?.message || "小红书图文规划失败");
-      }
-
-      await saveXiaohongshuDraft({
-        topic: topic.trim(),
-        config,
-        referenceImages: usableReferenceImages,
-        plan: payload.data,
-        images: [],
-        updatedAt: new Date().toISOString(),
-      });
-      toast.success("文本规划完成，进入提示词调整。");
-      router.push("/xiaohongshu/review");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "小红书图文规划失败");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <FlowNav current="plan" />
-      <Card>
-        <CardHeader>
-          <CardTitle>1. 规划选题</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <Textarea
-            value={topic}
-            onChange={(event) => setTopic(event.target.value)}
-            placeholder="例如：小户型桌面收纳盒怎么拍出高级感 / 吹风机选购避坑 / 通勤包一周搭配"
-            className="min-h-[180px] text-base leading-7"
-          />
-
-          <div className="grid gap-4 rounded-2xl border border-border bg-muted/35 p-4 md:grid-cols-2">
-            <div className="space-y-3">
-              <p className="text-sm font-medium">图片数量</p>
-              <div className="flex flex-wrap gap-2">
-                {imageCountOptions.map((count) => (
-                  <Button
-                    key={count}
-                    type="button"
-                    variant={imageCount === count ? "default" : "outline"}
-                    className="h-9 rounded-xl px-3"
-                    onClick={() => setImageCount(count)}
-                  >
-                    {count} 张
-                  </Button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-3">
-              <p className="text-sm font-medium">图片比例</p>
-              <div className="flex flex-wrap gap-2">
-                {aspectRatioOptions.map((ratio) => (
-                  <Button
-                    key={ratio}
-                    type="button"
-                    variant={imageAspectRatio === ratio ? "default" : "outline"}
-                    className="h-9 rounded-xl px-4"
-                    onClick={() => setImageAspectRatio(ratio)}
-                  >
-                    {ratio}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3 rounded-2xl border border-border bg-muted/35 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium">参考图</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  可上传产品图、参考风格图或场景图，最多 4 张；规划和生成都会参考这些图片。
-                </p>
-              </div>
-              <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer rounded-2xl")}>
-                <ImagePlus className="mr-2 h-4 w-4" />
-                上传图像
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(event) => handleReferenceUpload(event.target.files)}
-                />
-              </label>
-            </div>
-
-            {referenceImages.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {referenceImages.map((image, index) => (
-                  <div key={`${image.fileName}-${index}`} className="relative overflow-hidden rounded-2xl border border-border bg-background">
-                    <div className="aspect-square">
-                      <img src={image.dataUrl} alt={image.fileName} className="h-full w-full object-cover" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setReferenceImages((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                      className="absolute right-2 top-2 rounded-full bg-black/70 p-1 text-white"
-                      aria-label="移除参考图"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                    <p className="truncate px-3 py-2 text-xs text-muted-foreground">{image.fileName}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                未上传参考图时，Agent 会只根据选题做文字规划。
-              </div>
-            )}
-          </div>
-          <Button type="button" onClick={handlePlan} disabled={loading} className="rounded-2xl">
-            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-            {loading ? "正在做图文规划..." : "生成图文规划"}
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 export function XiaohongshuReviewStep() {
   const router = useRouter();
   const [draft, setDraft] = useState<XiaohongshuDraft>(createEmptyXiaohongshuDraft());
@@ -669,7 +470,6 @@ export function XiaohongshuReviewStep() {
 }
 
 export function XiaohongshuGenerateStep() {
-  const router = useRouter();
   const [draft, setDraft] = useState<XiaohongshuDraft>(createEmptyXiaohongshuDraft());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);

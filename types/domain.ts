@@ -78,17 +78,6 @@ export const capabilityKeys = [
   "high_quality",
 ] as const;
 
-export const capabilityLabels: Record<(typeof capabilityKeys)[number], string> = {
-  text: "文本",
-  vision: "视觉理解",
-  image_gen: "图像生成",
-  image_edit: "图像编辑",
-  structured_output: "结构化输出",
-  fast: "速度快",
-  cheap: "成本低",
-  high_quality: "高质量",
-};
-
 export const roleKeys = [
   "analysis",
   "planning",
@@ -96,27 +85,6 @@ export const roleKeys = [
   "detail_image",
   "image_edit",
 ] as const;
-
-export const roleLabels: Record<(typeof roleKeys)[number], string> = {
-  analysis: "商品分析",
-  planning: "文案规划",
-  hero_image: "头图生成",
-  detail_image: "详情图生成",
-  image_edit: "图像编辑",
-};
-
-export const statusLabels: Record<string, string> = {
-  IDLE: "未开始",
-  QUEUED: "排队中",
-  GENERATING: "生成中",
-  SUCCESS: "已完成",
-  FAILED: "失败",
-  DRAFT: "草稿",
-  ANALYZED: "已分析",
-  PLANNED: "已规划",
-  EDITING: "编辑中",
-  COMPLETED: "已完成",
-};
 
 export type PlatformOption = (typeof platformOptions)[number];
 export type StyleOption = (typeof styleOptions)[number];
@@ -157,36 +125,4 @@ export interface ModelDetectionResult {
   cost?: string | null;
   isAvailable: boolean;
   endpointSupport?: ModelEndpointSupport;
-}
-
-export interface ProductAnalysisResult {
-  productName: string;
-  category: string;
-  subcategory: string;
-  material: string;
-  color: string;
-  styleTags: string[];
-  targetAudience: string[];
-  usageScenarios: string[];
-  coreSellingPoints: string[];
-  differentiationPoints: string[];
-  userConcerns: string[];
-  recommendedFocusPoints: string[];
-  suggestedSectionPlan: Array<{
-    type: SectionTypeKey;
-    title: string;
-    goal: string;
-  }>;
-}
-
-export interface PlannedSectionInput {
-  id: string;
-  type: SectionTypeKey;
-  title: string;
-  goal: string;
-  copy: string;
-  visualPrompt: string;
-  imageStatus: "idle" | "queued" | "generating" | "success" | "failed";
-  imageUrl?: string | null;
-  editableFields: Record<string, unknown>;
 }

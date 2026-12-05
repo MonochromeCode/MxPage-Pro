@@ -2,10 +2,7 @@
 
 # MxPage · AI 电商详情页与商品图工作台
 
-[![Release](https://img.shields.io/github/v/release/ziguishian/MxPage)](https://github.com/ziguishian/MxPage/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/ziguishian/MxPage?style=social)](https://github.com/ziguishian/MxPage)
-[![Desktop release](https://github.com/ziguishian/MxPage/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/ziguishian/MxPage/actions/workflows/desktop-release.yml)
+[原项目](https://github.com/ziguishian/MxPage)
 
 ## 更新日志
 
@@ -23,13 +20,11 @@
 - [v0.3.0](docs/releases/v0.3.0.md) · 重构详情页工作流，发布跨平台便携版。
 - [v0.2.0](docs/releases/v0.2.0.md) · 支持最多 10 张头图和 20 张详情图。
 
-[GitHub 完整发布记录](https://github.com/ziguishian/MxPage/releases)
-
 </details>
 
-[吸尘器整套实测](docs/examples/canister-vacuum/README.md) · [下载 Windows / macOS 版](https://github.com/ziguishian/MxPage/releases/latest) · [45 秒操作视频](docs/screenshots/v0.4.1/walkthrough.mp4) · [源码运行](#源码运行) · [常见问题](#常见问题) · [English](README.en.md) · [未发布的源码变更](docs/releases/unreleased.md)
+[吸尘器整套实测](docs/examples/canister-vacuum/README.md) · [下载 Windows / macOS 版](#下载与首次使用) · [45 秒操作视频](docs/screenshots/v0.4.1/walkthrough.mp4) · [源码运行](#源码运行) · [常见问题](#常见问题) · [English](README.en.md) · [未发布的源码变更](docs/releases/unreleased.md)
 
-**MxPage 是由灵矩绘境维护的开源 AI 电商图片工作台。** 上传商品参考图，补充商品事实，选择平台、语言与图片数量，即可制作商品主图、完整详情页长图和小红书图文，也可以批量翻译已有商品图片。支持本地部署及 Windows、macOS 桌面运行。
+**MxPage 是开源 AI 电商图片工作台。** 上传商品参考图，补充商品事实，选择平台、语言与图片数量，即可制作商品主图、完整详情页长图和小红书图文，也可以批量翻译已有商品图片。支持本地部署及 Windows、macOS 桌面运行。
 
 **适合电商运营、跨境卖家、设计师和自部署团队。** 商品参考图 → 内容与分镜 → 生成/编辑 → 多语言译图 → ZIP 或详情长图。源码采用 MIT 许可，模型调用使用自己的 API 账号并单独计费。
 
@@ -108,7 +103,7 @@
 
 ## 下载与首次使用
 
-在 [GitHub Releases](https://github.com/ziguishian/MxPage/releases/latest) 选择对应系统：
+打开文首原项目的 Releases 页面，按操作系统选择安装包。
 
 | 系统 | v0.4.1 文件 | 使用方式 |
 | --- | --- | --- |
@@ -145,7 +140,13 @@ CloseAI 根地址与 `/v1` 地址支持在模型设置中直接选择 GPT Image 
 
 模型目录中的 Gemini Image / Nano Banana 支持以图片加指令进行编辑，因此可用于图像编辑和翻译；这不代表支持蒙版修补。能力识别保留服务商原始模型 ID，不补造目录中缺失的模型。
 
-小红书任务独立解析 1–8 张竖版配图数量（未指定时为 5 张），要求中可写“8 张”或“8 页”，“第一张”“最后一页”等页序描述不会当成总数量。启动失败原因持续显示，修正后可继续原项目。模型请求结果未确认时，可在任务页查看 API 调用记录，确认后勾选重试。标题、正文与标签随检查点保存。
+小红书图文默认生成 5 张竖版配图。在创作要求中写“8 张”或“8 页”即可指定数量，支持 1–8 张。标题、正文和标签随任务进度保存。
+
+**遇到「PLAN 上次请求结果未确认」怎么办？** `PLAN` 是图文规划步骤。出现这条提示时，应用没有收到可保存的规划结果，服务商可能已经处理了请求。
+
+1. 在原任务页点击「查看本任务的 API 调用记录」，记下请求时间和模型，到服务商后台核对是否已计费。
+2. 如果任务已经进入分镜或生图阶段，直接查看当前进度即可。
+3. 如果任务仍停在规划阶段，而且你愿意重新提交，勾选「重试结果未确认的请求，可能再次计费」，再点击「重试并继续」。
 
 小红书新任务内置编辑式信息图、深色系统杂志、摄影生活杂志、留白知识手册和温暖线描故事五类排版提示词，按主题选择，用户指定风格优先。规划阶段控制每页内容密度，分镜阶段统一配色、字体、边距，并为封面、流程、对比等内容安排不同构图；不增加模型调用步骤。规则随任务保存，旧任务继续使用原提示词。结果以缩略图总览展示，点击进入大图画廊，支持方向键翻页、缩略图跳页、原尺寸查看、单页下载及 ZIP 下载。
 
@@ -176,7 +177,7 @@ PREPARE → PLAN → WAITING_INPUT（需要确认时）→ ART_DIRECTION
 需要 Git、**Node.js 24** 和 npm。
 
 ```bash
-git clone https://github.com/ziguishian/MxPage.git
+git clone https://github.com/MonochromeCode/MxPage.git
 cd MxPage
 npm ci
 ```
@@ -281,32 +282,13 @@ tests/                  隔离的单元及流程测试
 
 翻译结果完成后停止定时刷新，切回页面时同步一次；全局队列空闲时每 30 秒检查，页面隐藏时暂停。作品封面优先使用按页面顺序选中的译图或生成结果，尚未出图时使用原图，原图对照和历史素材保持可用。
 
-[更新说明](docs/releases/v0.4.1.md) · [恢复与可靠性](docs/workflow-v4-reliability.md) · [批量翻译](docs/translation-workflow.md) · [任务队列](docs/global-task-queue.md) · [计费](docs/api-billing.md) · [案例](docs/examples/README.md) · [问题反馈](https://github.com/ziguishian/MxPage/issues)
+[更新说明](docs/releases/v0.4.1.md) · [恢复与可靠性](docs/workflow-v4-reliability.md) · [批量翻译](docs/translation-workflow.md) · [任务队列](docs/global-task-queue.md) · [计费](docs/api-billing.md) · [案例](docs/examples/README.md)
 
 反馈请附版本、复现步骤与脱敏错误，不要提交 API Key 或私人商品资料。   
 
-## 品牌与许可
+## 许可
 
-**灵矩绘境 · MxPage（MatrixInspire）** · Copyright © 2026 灵矩绘境。源码采用 [MIT](LICENSE)；素材及生成结果仍需遵守各自的权利与模型服务条款。
-
-### 交流社区
-
-<img width="360" alt="MxPage 交流二维码" src="https://github.com/user-attachments/assets/028cfd0b-a813-4655-9b49-aa9ab6619c7d" />
-
-
----
-
-## Contributors
-
-Thanks to everyone who contributes to MxPage.
-
-<a href="https://github.com/ziguishian/MxPage/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=ziguishian/MxPage" alt="Contributors" />
-</a>
-
-Contributions of all kinds are welcome, including bug reports, feature requests, code improvements, documentation, and feedback.
-
-If you find MxPage useful, consider giving it a ⭐ on GitHub and sharing it with others.
+源码采用 [MIT](LICENSE)；素材及生成结果仍需遵守各自的权利与模型服务条款。
 
 ## 🚀 即将更新 · Coming Soon
 
@@ -332,8 +314,5 @@ MxPage 正在持续进化，以下是下一阶段计划探索的功能，具体�
 ---
 
 **More features are coming. Stay tuned.**
-
-## ⭐ Star History
-[![Star History Chart](https://api.star-history.com/svg?repos=ziguishian/MxPage&type=Date)](https://star-history.com/#ziguishian/MxPage&Date)
 
 

@@ -2,10 +2,7 @@
 
 # MxPage · AI e-commerce image workspace
 
-[![Release](https://img.shields.io/github/v/release/ziguishian/MxPage)](https://github.com/ziguishian/MxPage/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/ziguishian/MxPage?style=social)](https://github.com/ziguishian/MxPage)
-[![Desktop release](https://github.com/ziguishian/MxPage/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/ziguishian/MxPage/actions/workflows/desktop-release.yml)
+[Original project](https://github.com/ziguishian/MxPage)
 
 ## Changelog
 
@@ -23,13 +20,11 @@ The five-step workflow includes per-page prompt review, a style proof and export
 - [v0.3.0](docs/releases/v0.3.0.md) · Rebuilt detail-page workflow and portable desktop packages.
 - [v0.2.0](docs/releases/v0.2.0.md) · Support for up to 10 hero images and 20 detail pages.
 
-[All GitHub releases](https://github.com/ziguishian/MxPage/releases)
-
 </details>
 
-[Vacuum cleaner case study](docs/examples/canister-vacuum/README.md) · [Desktop downloads](https://github.com/ziguishian/MxPage/releases/latest) · [45-second walkthrough](docs/screenshots/v0.4.1/walkthrough.mp4) · [Source setup](#source-setup) · [FAQ](#frequently-asked-questions) · [简体中文](README.md) · [Unreleased source changes](docs/releases/unreleased.md)
+[Vacuum cleaner case study](docs/examples/canister-vacuum/README.md) · [Desktop downloads](#desktop-downloads) · [45-second walkthrough](docs/screenshots/v0.4.1/walkthrough.mp4) · [Source setup](#source-setup) · [FAQ](#frequently-asked-questions) · [简体中文](README.md) · [Unreleased source changes](docs/releases/unreleased.md)
 
-MxPage is an MIT-licensed, locally deployable workspace for product hero images, complete e-commerce detail pages, batch image translation and Xiaohongshu / RED posts. Maintained by **Lingju Huijing (灵矩绘境 / MatrixInspire)**.
+MxPage is an MIT-licensed, locally deployable workspace for product hero images, complete e-commerce detail pages, batch image translation and Xiaohongshu / RED posts.
 
 Built for e-commerce operators, cross-border sellers, designers and self-hosting teams. Start with product reference photos and known facts, generate or edit images, translate existing visuals, then download a ZIP or a stitched detail image. The source is MIT-licensed; model calls use your own API account and are billed separately.
 
@@ -109,7 +104,7 @@ A rolling cart, salad spinner, yoga mat and woven placemat highlight different d
 
 ## Desktop downloads
 
-Download from [Releases](https://github.com/ziguishian/MxPage/releases/latest):
+Open Releases in the original project linked above and choose the package for your operating system.
 
 | Platform | v0.4.1 asset |
 | --- | --- |
@@ -136,7 +131,13 @@ Business operations such as product recognition also report missing browser cred
 
 Catalog-listed Gemini Image / Nano Banana models support editing with images and instructions, making them available for editing and translation. This does not imply mask support. Detection preserves original provider IDs and never invents missing catalog entries.
 
-Xiaohongshu tasks resolve 1–8 portrait cards independently (five by default). Chinese briefs accept counts using either “张” or “页”; references to the first or last page do not change the total. Start errors remain visible so the same project can continue after correction. If a model request has an uncertain outcome, review its API call history and explicitly approve a retry from the task page. Captions, titles and hashtags survive checkpoints.
+Xiaohongshu posts default to five portrait cards. Request 1–8 cards in the brief using “张” or “页” (for example, “8 张”). The task saves the title, caption and hashtags as it progresses.
+
+**What if the task says the previous `PLAN` request is unconfirmed?** `PLAN` is the step that outlines the post. The app did not receive a plan it could save. The provider may already have processed the request.
+
+1. On the original task page, select **查看本任务的 API 调用记录** (view this task’s API calls). Use the request time and model to check the charge in your provider’s dashboard.
+2. If the task has moved on to storyboarding or image generation, follow its progress on the same page.
+3. If it is still waiting for a plan and you want to submit again, select **重试结果未确认的请求，可能再次计费** (retry and accept a possible additional charge), then **重试并继续** (retry and continue).
 
 New Xiaohongshu tasks include five layout prompt presets: editorial infographics, dark system magazines, photographic lifestyle magazines, whitespace handbooks and warm line-art stories. The planner selects by topic while respecting explicit user preferences. Planning controls content density; art direction sets a shared palette, typography and margins with distinct cover, process and comparison layouts, without extra model calls. Rules are saved with each task; existing tasks retain their original prompts. Results use a thumbnail overview and a full-image gallery with arrow-key navigation, thumbnail jumps, original-size viewing, individual downloads and ZIP export.
 
@@ -174,7 +175,7 @@ All images saved means generation is complete. Historical review failures no lon
 Requires Git, **Node.js 24** and npm.
 
 ```bash
-git clone https://github.com/ziguishian/MxPage.git
+git clone https://github.com/MonochromeCode/MxPage.git
 cd MxPage
 npm ci
 ```
@@ -258,6 +259,4 @@ Completed translation results stop polling and sync once when the page regains f
 - Files can remain local, but inference images/text go to the configured provider. Generation is not fully offline.
 - Review product identity, translations, parameters and claims before publication. Selected simulated suggestions retain provenance and must not be represented as measured/certified facts.
 
-[Translation](docs/translation-workflow.md) · [Task queue](docs/global-task-queue.md) · [Issues](https://github.com/ziguishian/MxPage/issues) · [MIT license](LICENSE)
-
-Copyright © 2026 灵矩绘境 · MxPage / MatrixInspire.
+[Translation](docs/translation-workflow.md) · [Task queue](docs/global-task-queue.md) · [MIT license](LICENSE)

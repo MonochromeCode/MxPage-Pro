@@ -2,21 +2,30 @@
 
 # MxPage · AI e-commerce image workspace
 
-[Original project](https://github.com/ziguishian/MxPage)
+[Original project · ziguishian/MxPage](https://github.com/ziguishian/MxPage) · [This fork · MonochromeCode/MxPage](https://github.com/MonochromeCode/MxPage)
+
+## Comparison with the original project
+
+The original project provides the five-step detail-page workflow, per-page prompts, a style proof and image exports. This table compares the fork with the original project's [main branch at commit `9351bc2` (December 2, 2026)](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4).
+
+| Task | Original project | This fork |
+| --- | --- | --- |
+| Review product facts | Review recognized facts and sources, fill gaps by hand, or apply AI suggestions as a group | Adopt suggestions individually. Zoom into a source photo and send only the selected crop to reread small print. When sources disagree, compare values and original wording, then pick one, enter a value, or skip the field |
+| Edit page copy | Edit the layout and copy in each page's full prompt | Edit on-image copy directly in the storyboard and sync it to the full prompt. See the full storyboard and check adjacent compositions |
+| Approve the style proof | Review the proof and source thumbnails, then approve the remaining images | Choose which page to proof first, zoom in alongside a source photo, and check the intended copy and remaining image count |
+| Review a product batch | Track progress and open each product as a separate project | Group pending reviews by step, including facts, identity cards, prompts and proofs, and open the next product |
+| Configure models | Assign default models in provider settings, with support for CloseAI image models | Choose a saved provider separately for text, vision, image generation and editing. See credential and connection status for each provider |
+| Resume a Xiaohongshu job | Resume saved jobs and handle uncertain requests in the workspace | Open the job's API call log from the task page and explicitly authorize a retry there |
+
+Use the [source setup](#source-setup) for the fork features in the table. Desktop packages are listed in the [original project's release](https://github.com/ziguishian/MxPage/releases/tag/v0.4.1). Mock-provider and browser tests cover crop recognition and conflict handling. A real-photo accuracy comparison is still pending. See the [test procedure](docs/detail-experience/five-step-workflow.md#商品资料识别实测).
 
 ## Changelog
 
-**[v0.4.1](docs/releases/v0.4.1.md) · Latest release**
+**[v0.4.1](docs/releases/v0.4.1.md) · Original release and fork source updates**
 
-The five-step workflow includes per-page prompt review, a style proof and export. Interrupted storyboards can resume with missing pages, and CloseAI users can save their default image models.
+The original v0.4.1 can fill missing storyboard pages on resume and save default CloseAI image models.
 
-Review planned shots side by side, see similar adjacent compositions, and select the page for the first style proof. Prompts use the chosen image language. Batch review groups products by the confirmation they need and links to the next item.
-
-Review and adopt AI suggestions one at a time, with the current and suggested values shown side by side when they conflict. Edit on-image copy directly in the storyboard. Zoom into the style proof alongside an original product photo, check the intended copy, and see how many images approval will generate.
-
-Product recognition checks model numbers, values and units against source photos. Product facts use concise wording and show their sources separately. Open a source photo to zoom in and select small print. The AI reads the selected area and lets you adopt the result. When sources disagree on a field, compare the values and original wording, then pick a value, enter one manually, or skip it.
-
-When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
+The fork uses the project's chosen language for on-image copy. Product recognition checks model numbers, values and units, with sources shown separately. When adjacent detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
 
 <details>
 <summary>Show earlier releases</summary>
@@ -55,12 +64,10 @@ Text/vision automatically support Responses, Chat Completions, Anthropic Message
 
 
 
-Desktop drivers are integrated but control defaults to off. Windows input/save acceptance is blocked by strict focus checks; macOS ARM64/x64 have not been tested on real machines. None is marked GUI-accepted. See the linked acceptance record.
-
 - Evidence-based product planning, buyer needs, selling points, scenarios, confirmed specifications and complete visual storyboards.
 - Category/platform prompts, 0–10 hero images and 0–20 detail images per detail task; the combined count must be at least one.
 - Sequential confirmation dialogs: concrete suggested answers plus custom input. Suggestions require selection; unknown dimensions are not silently treated as measured facts.
-- First hero image precedes the rest; image concurrency is capped at two.
+- New V5 tasks generate one style proof first. Approving the proof releases the remaining images, with up to two generated at a time.
 - Phone mockup preview, per-image editing/version history, ZIP and stitched detail-page exports.
 - Independent fixed-prompt translation: single images, multiple images, folders, multiple languages and source/result comparison. Submission opens a dedicated progress and preview page; each image set saves one result project per language, without an extra source-only project. IndexedDB upload checkpoints survive refresh; stable request IDs prevent duplicate projects and uploads after lost responses. Legacy duplicate source-only uploads are hidden from work lists while their files and comparison sources remain intact.
 - Shared task queue, stage/per-image timing, API cost and stability charts, CNY estimates with editable conversion.
@@ -112,7 +119,7 @@ A rolling cart, salad spinner, yoga mat and woven placemat highlight different d
 
 ## Desktop downloads
 
-Open Releases in the original project linked above and choose the package for your operating system.
+Choose the package for your operating system from the [original project's v0.4.1 release](https://github.com/ziguishian/MxPage/releases/tag/v0.4.1). For Intel Macs, use the ZIP from the [original project's v0.3.2 release](https://github.com/ziguishian/MxPage/releases/tag/v0.3.2).
 
 | Platform | v0.4.1 asset |
 | --- | --- |

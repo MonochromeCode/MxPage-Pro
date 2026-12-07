@@ -1,16 +1,9 @@
 # MxPage 中文文档
 
-完整中文说明见 [README.md](README.md)。本仓库是 [ziguishian/MxPage](https://github.com/ziguishian/MxPage) 的分支。
+MxPage 是可以本地运行的 AI 电商图片工作台。用商品照片生成主图和详情页，也可以翻译已有商品图或制作小红书图文。出图前能核对资料、修改逐页提示词，并先确认一张风格样图。
 
-## 与原项目对比
-
-原项目已有五步出图、提示词确认和样图预览。以[原项目提交 `9351bc2`](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4)为基准，当前分支增加了原图框选复读、冲突值选择、图上文案直改和批量待办。更多变化见[完整对比表](README.md#与原项目对比)，可从[源码运行](README.md#源码运行)体验。
-
-## 文档与下载
-
-- [原项目 v0.4.1 Windows / macOS 下载](https://github.com/ziguishian/MxPage/releases/tag/v0.4.1)
-- [五步操作录屏与页面截图](docs/screenshots/README.md) · [商品案例集](docs/examples/README.md)
-- [本次重构说明](docs/releases/v0.4.1.md)
-- [V4 恢复与可靠性](docs/workflow-v4-reliability.md)
-- [AI 文档索引](llms.txt) · [代码助手指南](AGENTS.md)
+- [项目介绍与快速上手](README.md)
+- [原项目桌面版下载](README.md#下载与首次使用) · [运行本分支源码](README.md#源码运行)
+- [操作视频与截图](docs/screenshots/README.md) · [生成案例](docs/examples/README.md)
+- [与原项目对比](README.md#与原项目对比) · [版本说明](docs/releases/v0.4.1.md)
 - [English](README.en.md)

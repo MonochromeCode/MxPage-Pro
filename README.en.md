@@ -12,6 +12,8 @@ The five-step workflow includes per-page prompt review, a style proof and export
 
 Review planned shots side by side, see similar adjacent compositions, and select the page for the first style proof. Prompts use the chosen image language. Batch review groups products by the confirmation they need and links to the next item.
 
+Review and adopt AI suggestions one at a time, with the current and suggested values shown side by side when they conflict. Edit on-image copy directly in the storyboard. Zoom into the style proof alongside an original product photo, check the intended copy, and see how many images approval will generate.
+
 When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
 
 <details>

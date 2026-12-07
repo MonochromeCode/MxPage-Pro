@@ -18,6 +18,7 @@ import { PAGE_CONTENT_VERSION, PageContentError, pageContentIssues, pageContentR
 import { PRODUCT_IDENTITY_VERSION, normalizeSourceViews } from "./v5/product-identity";
 import { newWaitingStatuses } from "./v5/flow";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirements, editorialPlanIssues } from "./v5/editorial";
+import { readEditableImageDirection } from "./v5/image-prompt-copy";
 
 const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
 export type V5Action = "answers" | "suggestions" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
@@ -166,6 +167,19 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
       if (cp.renderMode !== "image-model" || !sample || cp.strategy?.pages[sample.index]?.kind !== kind || !review.pages.some(page => page.sectionId === sample.sectionId && page.kind === kind)) throw new Error("请选择本套作品中可用于校样的页面");
       cp.samples.indexes = [sample.index];
       review.sampleSectionId = sample.sectionId;
+    }
+    if (cp.renderMode === "image-model") {
+      for (const image of cp.images) {
+        const index = review.pages.findIndex(page => page.sectionId === image.sectionId);
+        if (index === -1 || review.pages[index].prompt === data.pages[index].prompt) continue;
+        const direction = cp.directions[image.index];
+        const edited = readEditableImageDirection(data.pages[index].prompt, direction);
+        if (!edited || edited.copyBlocks!.every((block, blockIndex) => block.text === direction.copyBlocks?.[blockIndex]?.text)) continue;
+        if (edited.copyBlocks!.some(block => !block.text.trim() || block.text.length > 600)) throw new Error(`第 ${index + 1} 页的图上文案须填写 1–600 字`);
+        const errors = [...directionIssues(edited, cp.brief!), ...pageContentIssues(edited, cp.brief!, cp.pageContentRequirements?.[image.index])];
+        if (errors.length) throw new PageContentError(errors);
+        cp.directions[image.index] = syncEditedContentText(edited);
+      }
     }
     review.pages = review.pages.map((p,i)=>({ ...p, prompt: data.pages[i].prompt })); review.revision++;
     if (action === "confirm-prompts") for (const page of cp.strategy!.pages) {

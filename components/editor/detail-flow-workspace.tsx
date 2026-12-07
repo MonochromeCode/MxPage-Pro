@@ -19,6 +19,7 @@ import { ProductPhonePreview, type PreviewSection } from "./product-phone-previe
 import type { ListingPreview } from "./taobao-product-preview";
 import { imageDisplayProgress } from "@/lib/tasks/image-progress";
 import { platformLabels } from "@/types/domain";
+import { readImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
 
 type FlowRun={input?:{idempotencyKey?:string};id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5Checkpoint};
 type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listingPreview?:ListingPreview}|null;assets:Array<{id:string;url?:string|null}>;sections:PreviewSection[]};
@@ -53,21 +54,103 @@ function IdentityPanel({cp,project,busy,status,onSubmit}:{cp:V5Checkpoint;projec
   </section>;
 }
 
+function StyleImageCompare({ image, title, originals }: {
+  image: string; title: string; originals: { id: string; url: string }[];
+}) {
+  const [selected, setSelected] = useState(originals[0]?.id);
+  const [fullSize, setFullSize] = useState(false);
+  const original = originals.find(item => item.id === selected);
+  const imageClass = fullSize ? "mx-auto h-auto max-w-none" : "mx-auto h-auto max-w-full md:max-h-full md:object-contain";
+  return <Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75"/>
+    <Dialog.Content className="fixed inset-3 z-50 flex min-h-0 flex-col rounded-2xl border bg-background p-4 shadow-xl sm:inset-8">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <div className="mr-auto min-w-0">
+          <Dialog.Title className="break-words font-medium">样图对照 · {title}</Dialog.Title>
+          <Dialog.Description className="text-sm text-muted-foreground">对照商品外观、标识和图上文字。</Dialog.Description>
+        </div>
+        <Button variant="outline" onClick={() => setFullSize(value => !value)}>{fullSize ? "适应窗口" : "查看原尺寸"}</Button>
+        <Dialog.Close asChild><Button variant="ghost" aria-label="关闭样图对照"><X size={20}/></Button></Dialog.Close>
+      </div>
+      <div className={`grid min-h-0 flex-1 gap-4 overflow-auto ${original ? "md:grid-cols-2" : ""}`}>
+        <figure className="flex min-w-0 flex-col gap-2 overflow-hidden">
+          <figcaption className="flex min-h-10 items-center text-sm font-medium">风格样图</figcaption>
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-muted/20"><img className={imageClass} src={image} alt={title}/></div>
+        </figure>
+        {original && <figure className="flex min-w-0 flex-col gap-2 overflow-hidden">
+          <figcaption className="flex min-h-10 flex-wrap items-center gap-2 text-sm font-medium">
+            商品原图
+            {originals.length > 1 && <Select className="w-28" aria-label="选择对照原图" value={original.id} onValueChange={setSelected}>
+              {originals.map((item, index) => <option key={item.id} value={item.id}>原图 {index + 1}</option>)}
+            </Select>}
+          </figcaption>
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-muted/20"><img className={imageClass} src={original.url} alt="对照商品原图"/></div>
+        </figure>}
+      </div>
+    </Dialog.Content>
+  </Dialog.Portal>;
+}
+
 function StyleReview({cp,project,busy,status,onSubmit}:{cp:V5Checkpoint;project:FlowProject;busy:boolean;status:string;onSubmit:Submit}){
   const [feedback,setFeedback]=useState("");
   const [samplePrompts,setSamplePrompts]=useState<Record<number,string>>(()=>Object.fromEntries(cp.samples.indexes.map(index=>[index,cp.promptReview?.pages.find(p=>p.sectionId===cp.images.find(i=>i.index===index)?.sectionId)?.prompt || ""])));
   const [loaded,setLoaded]=useState<string[]>([]);
   const editable=status==="WAITING_SAMPLE_APPROVAL" && !busy;
-  const samples=cp.samples.indexes.map(i=>cp.images.find(p=>p.index===i)).filter(p=>p?.assetId).map(p=>p && ({...p,title:cp.renderMode==="image-model"?(cp.directions[p.index]?.copyBlocks?.find(b=>b.role==="headline")?.text || p.title):p.title}));
+  const samples = cp.samples.indexes.flatMap(index => {
+    const image = cp.images.find(item => item.index === index);
+    if (!image?.assetId) return [];
+    const prompt = cp.promptReview?.pages.find(page => page.sectionId === image.sectionId)?.prompt;
+    const direction = cp.directions[index];
+    const copy = cp.renderMode === "image-model" ? readImagePromptCopy(prompt || "", direction) : direction?.textBlocks;
+    return [{ ...image, assetId: image.assetId, prompt, copy, title: copy?.find(block => block.role === "headline")?.text || image.title }];
+  });
+  const originals = (cp.sourceAssets?.product ?? []).flatMap(id => {
+    const url = project.assets.find(asset => asset.id === id)?.url;
+    return url ? [{ id, url }] : [];
+  });
+  const remaining = cp.images.filter(image => !image.assetId && !cp.samples.indexes.includes(image.index)).length;
+  const canApprove = samples.length === cp.samples.indexes.length && samples.every(sample => loaded.includes(sample.assetId));
   const history=[...new Set(cp.history?.flatMap(h=>h.images.filter(i=>h.samples.indexes.includes(i.index) && i.assetId).map(i=>i.assetId!)) || [])].filter(id=>!samples.some(p=>p?.assetId===id));
   if(!samples.length)return ["PENDING","RUNNING"].includes(status) ? <FlowPlaceholder label="风格样图生成后会显示在这里。"/> : null;
   return <section aria-label="风格图确认" className="space-y-5">
 
     <p className="text-sm text-muted-foreground">核对产品是否一致、内容是否准确、图文是否清楚。该图计入整套数量；确认前不会生成其余页面。</p>
-    <div className="flow-proof-grid"><div className={`grid gap-4 rounded-2xl border bg-muted/30 p-4 ${samples.length>1?"md:grid-cols-2":""}`}>{samples.map(p=><figure key={p!.assetId}><img ref={node=>{if(node?.complete && node.naturalWidth>0)setLoaded(ids=>ids.includes(p!.assetId!)?ids:[...ids,p!.assetId!]);}} className="mx-auto max-h-[55vh] min-h-48 w-full rounded-lg border object-contain" src={project.assets.find(a=>a.id===p!.assetId)?.url || undefined} onLoad={()=>setLoaded(ids=>ids.includes(p!.assetId!)?ids:[...ids,p!.assetId!])} onError={()=>setLoaded(ids=>ids.filter(id=>id!==p!.assetId))} alt={`风格参考：${p!.title}`}/><figcaption className="mt-2 text-sm">{p!.title}</figcaption></figure>)}</div>
-    <aside className="flow-panel space-y-4"><h2>样图信息</h2><p className="text-sm">{samples.map(p=>p?.title).join("、")}</p><div className="flex justify-between border-b pb-4 text-sm"><span>整套页数</span><strong>{cp.images.length} 张</strong></div><h3 className="text-sm font-medium">原图对照</h3><div className="flex flex-wrap gap-2">{project.assets.filter(asset=>asset.url && cp.sourceAssets?.product.includes(asset.id)).map(asset=><a key={asset.id} href={asset.url!} target="_blank" rel="noreferrer"><img className="h-24 w-24 rounded-lg border object-contain" src={asset.url!} alt="商品原图"/></a>)}</div></aside></div>
+    <div className="flow-proof-grid">
+      <div className={`grid gap-4 rounded-2xl border bg-muted/30 p-4 ${samples.length > 1 ? "md:grid-cols-2" : ""}`}>
+        {samples.map(sample => {
+          const url = project.assets.find(asset => asset.id === sample.assetId)?.url;
+          const markLoaded = () => setLoaded(ids => ids.includes(sample.assetId) ? ids : [...ids, sample.assetId]);
+          return <figure key={sample.assetId} className="min-w-0 space-y-2">
+            {url && <Dialog.Root>
+              <Dialog.Trigger asChild>
+                <button type="button" className="block w-full rounded-lg border" aria-label={`放大样图 · ${sample.title}`}>
+                  <img ref={node => { if (node?.complete && node.naturalWidth > 0) markLoaded(); }}
+                    className="mx-auto max-h-[55vh] min-h-48 w-full object-contain" src={url} onLoad={markLoaded}
+                    onError={() => setLoaded(ids => ids.filter(id => id !== sample.assetId))} alt={sample.title}/>
+                </button>
+              </Dialog.Trigger>
+              <StyleImageCompare image={url} title={sample.title} originals={originals}/>
+            </Dialog.Root>}
+            <figcaption className="break-words text-sm">{sample.title}</figcaption>
+          </figure>;
+        })}
+      </div>
+      <aside className="flow-panel space-y-4">
+        <div className="flex justify-between border-b pb-4 text-sm"><span>整套页数</span><strong>{cp.images.length} 张</strong></div>
+        <h2>核对图上文案</h2>
+        {samples.map(sample => <div key={sample.assetId} className="space-y-2">
+          {samples.length > 1 && <h3 className="break-words text-sm font-medium">{sample.title}</h3>}
+          {sample.copy?.length ? <ul className="space-y-2 text-sm">
+            {sample.copy.map(block => <li key={block.id} className="whitespace-pre-wrap break-words">{block.text}</li>)}
+          </ul> : sample.prompt && <details className="text-sm">
+            <summary className="cursor-pointer">查看实际生图提示词</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words">{sample.prompt}</p>
+          </details>}
+        </div>)}
+      </aside>
+    </div>
     {history.length>0 && <details><summary>查看历史风格图（{history.length}）</summary><div className="mt-3 flex flex-wrap gap-3">{history.map((id,i)=><a key={id} href={project.assets.find(a=>a.id===id)?.url || undefined} target="_blank" rel="noreferrer"><img className="h-56 w-44 rounded border object-contain" src={project.assets.find(a=>a.id===id)?.url || undefined} alt={`历史风格图 ${i+1}`}/></a>)}</div></details>}
-    {editable && <><div className="flow-actions"><Link className={buttonVariants({variant:"outline"})} href={flowHref(project.id,"preview")}>返回策划</Link><Button disabled={!samples.every(p=>loaded.includes(p!.assetId!))} onClick={()=>onSubmit("approve-samples",{revision:cp.samples.revision,confirmationId:crypto.randomUUID(),assetIds:cp.samples.indexes.map(i=>cp.images.find(p=>p.index===i)!.assetId)})}>风格满意，生成其余页面</Button></div>
+    {editable && <><div className="flow-actions"><Link className={buttonVariants({variant:"outline"})} href={flowHref(project.id,"preview")}>返回策划</Link><Button disabled={!canApprove} onClick={()=>onSubmit("approve-samples",{revision:cp.samples.revision,confirmationId:crypto.randomUUID(),assetIds:samples.map(sample=>sample.assetId)})}>{remaining ? `确认样图，生成剩余 ${remaining} 张` : "确认样图，完成生成"}</Button></div>
       {cp.renderMode==="image-model" && <details className="space-y-3 border-t pt-4"><summary>直接编辑风格图提示词</summary><p className="text-sm text-muted-foreground">按完整提示词重新生成这张风格图，不再由 AI 改写；旧版本保留，可能收费。</p>{cp.samples.indexes.map(index=><Textarea key={index} aria-label={`风格图完整提示词 ${index+1}`} rows={12} value={samplePrompts[index] || ""} onChange={e=>setSamplePrompts(values=>({...values,[index]:e.target.value}))}/>)}<Button variant="outline" disabled={cp.samples.indexes.some(index=>!samplePrompts[index]?.trim())} onClick={()=>onSubmit("revise-samples",{revision:cp.samples.revision,confirmationId:crypto.randomUUID(),authorizePaid:true,pages:cp.samples.indexes.map(index=>({index,prompt:samplePrompts[index],direction:cp.directions[index]}))})}>按完整提示词重生成风格图（可能收费）</Button></details>}
       <div className="space-y-3 border-t pt-4"><label className="block text-sm">需要调整的地方<Textarea value={feedback} onChange={e=>setFeedback(e.target.value)} rows={3} placeholder="例如：补充局部细节与解释，背景更温暖，保留原图按钮布局。不要填写无来源的产品参数。"/></label><p className="text-xs text-muted-foreground">会重新设计并生成这张风格图，可能收费；旧版本保留，修改后再次确认。</p><Button variant="outline" disabled={!feedback.trim()} onClick={()=>onSubmit("sample-feedback",{revision:cp.samples.revision,confirmationId:crypto.randomUUID(),indexes:cp.samples.indexes,text:feedback,authorizePaid:true})}>按意见修改风格图（可能收费）</Button></div></>}
   </section>;

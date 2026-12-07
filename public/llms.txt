@@ -26,6 +26,7 @@
 
 - Image download recovery: transient connection/CDN failures retry the same GET up to three times within a shared 45-second deadline. Never resend generation. V5 identifies download failure separately, preserving result URLs, original request IDs and approved prompts. Persistent failures remain recoverable without approving samples or generating remaining pages.
 
+- V5.4 review: adopt supplemental suggestions individually with source and conflict comparison. Edit on-image copy in the storyboard, with changes synchronized to the saved image prompt. Enlarge the style proof beside a source photo, review intended copy and see the remaining image count before approving.
 - V5.4 compilation fix: use bound copyBlocks as canonical display text, allowing planning summaries to paraphrase without exact-match failures. Unused summary claims are excluded from compiled content relationships. Missing copy, density, duplication, facts, qualifiers and step checks remain. Saved complete directions resume locally without repeated paid requests; confirmed prompts and legacy composition contracts remain intact.
 
 - Single-product UI: a five-step progress bar, source tray, facts form, page outline, proof beside original, and generic phone preview with an image-edit inspector and ZIP/long-image export.

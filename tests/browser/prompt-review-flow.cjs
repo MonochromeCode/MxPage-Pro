@@ -12,7 +12,7 @@ exports.models = [
   { modelId: 'gpt-6-luna', label: 'Mock text', capabilities: { text: true, vision: true, structured_output: true }, roles: {}, isDefaultPlanning: true, isDefaultAnalysis: true },
   { modelId: 'gpt-image-2.5-flare', label: 'Mock image', capabilities: { image_gen: true, image_edit: true, real_image_edit: true }, roles: {}, isDefaultHeroImage: true, isDefaultDetailImage: true, isDefaultImageEdit: true },
 ];
-function v5Brief() { return { identity:'陶瓷杯', category:'home_lifestyle', subcategory:'陶瓷杯', targetUsers:['日常使用'], benefits:['饮水'], facts:[{id:'appearance',label:'外观',value:'圆形杯口，单侧杯柄',sourceId:'description',use:'appearance'}], visualConstraints:['保持杯口与杯柄'], forbiddenClaims:['不虚构容量'], missingFields:[] }; }
+function v5Brief() { return { identity:'陶瓷杯', category:'home_lifestyle', subcategory:'陶瓷杯', targetUsers:['日常使用'], benefits:['饮水'], facts:[{id:'appearance',label:'外观',value:'圆形杯口，单侧杯柄',sourceId:'description',use:'appearance'}], visualConstraints:['保持杯口与杯柄'], forbiddenClaims:['不虚构容量'], missingFields:[{id:'finish',question:'杯面是什么颜色？'}] }; }
 function v5Strategy(input) { return { narrative:'外观到细节',visualSystem:{identity:'陶瓷杯',palette:['#F6F1E8','#8E7361'],lighting:'暖白背景，自然光',materials:'真实陶瓷反射',typography:'清晰中文标题',signature:'干净留白'},pages:input.slots.map(s=>({...s,role:['identity','visible_detail','scene'][s.index],editorial:{moduleId:['H1','D7','D10'][s.index],chapter:['attention','proof','experience'][s.index],contentForm:['promise','detail','scene'][s.index],newInformation:['日常饮水','杯口及杯柄造型','在餐桌上的摆放'][s.index],linkFromPrevious:s.index?'延续产品介绍':'介绍产品',differenceFromPrevious:['完整杯体','部位特写','生活场景'][s.index]},buyerQuestion:['整体是什么外观？','杯口和杯柄如何？','适合什么餐桌场景？'][s.index],conclusion:['温暖日常','看清杯口与杯柄细节','融入日常餐桌'][s.index],factIds:['appearance'],visualType:['product','macro','scene'][s.index],layout:['top','left','bottom'][s.index],mainVisual:'完整杯体与局部',supportingModules:[],substitutionReason:'未确认容量，不生成数值'})) }; }
 function v5Directions(input) {
   const notes=['杯口的圆形边缘','杯柄位于单侧','餐桌上的饮水位置'];
@@ -56,7 +56,7 @@ exports.respond = async (req, res, { pending, calls, forbidden }) => {
     assert.ok(!system.includes('页面检查模型'));
     const kind = input.sourceIds ? 'BRIEF' : input.supplementSourceIds?'SUPPLEMENT':input.slots ? 'STRATEGY' : input.feedback?'FEEDBACK':input.pageIndexes ? 'DIRECTION' : 'UNEXPECTED';
     assert.notEqual(kind,'UNEXPECTED');
-    const value = kind === 'BRIEF' ? v5Brief() : kind==='SUPPLEMENT'?{facts:[{id:'extra-appearance',label:'杯柄外观',value:'杯柄位于单侧',sourceId:input.supplementSourceIds.find(id=>id!=='description'),use:'appearance'}],answers:[]}:kind === 'STRATEGY' ? v5Strategy(input) : v5Directions(input);
+    const value = kind === 'BRIEF' ? v5Brief() : kind==='SUPPLEMENT'?{facts:[{id:'extra-appearance',label:'杯柄外观',value:'杯柄位于单侧',sourceId:input.supplementSourceIds.find(id=>id!=='description'),use:'appearance'}],answers:[{id:'finish',answer:'米白色',sourceIds:[input.supplementSourceIds.find(id=>id!=='description')],evidence:'补充图中的杯面'}]}:kind === 'STRATEGY' ? v5Strategy(input) : v5Directions(input);
     if(kind==='BRIEF')value.sourceViews=input.sourceIds.map(assetId=>({assetId,views:['front']}));
     if(kind==='DIRECTION'||kind==='FEEDBACK')for(const page of value.pages){page.copyBlocks=page.textBlocks.map(({id,role,text,factIds,step})=>({id,role,text,factIds,step}));delete page.textBlocks;if(kind==='FEEDBACK')page.composition='暖白场景，三个不同细节及解释';}
     calls.push({ kind, model: body.model });
@@ -95,7 +95,15 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await page.getByLabel('上传补充资料图片').setInputFiles(`${output}/supplement.png`);
     await until(()=>page.getByRole('button',{name:'AI整理补充建议',exact:true}).isEnabled(),'supplement uploaded');
     await page.getByRole('button',{name:'AI整理补充建议',exact:true}).click();
-    await page.getByRole('button',{name:'核对后采用建议到表单',exact:true}).click();
+    const finish=page.getByLabel('杯面是什么颜色？', { exact: true });
+    await finish.fill('浅灰色');
+    const suggestion=page.getByRole('button',{name:'采用建议 · 杯面是什么颜色？',exact:true});
+    await suggestion.waitFor();
+    const conflict=suggestion.locator('..');
+    assert.match(await conflict.innerText(), /表单当前值\s+浅灰色/);
+    assert.match(await conflict.innerText(), /AI 建议值\s+米白色/);
+    await page.getByRole('button',{name:'采用建议 · 杯柄外观',exact:true}).click();
+    assert.equal(await finish.inputValue(), '浅灰色');
     await page.getByRole('button',{name:'确认资料，准备多视图与提示词',exact:true}).click();
     await page.waitForURL(`**/projects/${project.id}/flow/preview`);
     await until(()=>calls.filter(c=>c.kind==='IDENTITY').length===1,'identity dispatched');
@@ -112,6 +120,8 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     assert.equal(run.status, 'WAITING_PROMPTS');
     assert.equal(calls.filter(call => call.kind === 'IMAGE').length, 0);
     const hero = page.getByRole('textbox', { name: '第 1 页完整提示词', exact: true });
+    const advanced = panel.getByText('高级 · 完整提示词', { exact: true }).filter({ visible: true });
+    await advanced.click();
     const original = await hero.inputValue();
     assert.equal(original, run.checkpoint.promptReview.pages[0].prompt);
     assert.ok(original.includes('Japanese（ja-JP）'));
@@ -126,16 +136,25 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     const outline=panel.getByRole('navigation',{name:'逐页目录'});
     assert.equal(await outline.getByRole('button').count(),3);
     await outline.getByRole('button').nth(1).click();
+    await advanced.click();
     assert.equal(await page.getByRole('textbox', { name: '第 2 页完整提示词', exact: true }).inputValue(), run.checkpoint.promptReview.pages[1].prompt);
     await panel.screenshot({ path: `${output}/03-detail-prompt.png` });
-    const edited = `用户修改要求：主图改为浅灰桌面，保持杯子的外观和画面文字不变。\n\n${original.replaceAll('暖白背景', '浅灰桌面背景')}`;
     await outline.getByRole('button').first().click();
+    const heroTitle = panel.getByRole('textbox', { name: '标题', exact: true });
+    await heroTitle.fill('餐桌上的日常一杯');
+    const promptWithEditedCopy = await hero.inputValue();
+    assert.match(promptWithEditedCopy, /headline：餐桌上的日常一杯/);
+    const edited = `用户修改要求：主图改为浅灰桌面，保持杯子的外观。\n\n${promptWithEditedCopy.replaceAll('暖白背景', '浅灰桌面背景')}`;
     await hero.fill(edited);
+    await outline.getByRole('button').nth(proofIndex).click();
+    await panel.getByRole('textbox', { name: '标题', exact: true }).fill('从杯口看到杯柄');
     await panel.getByText('有未保存的修改；确认时会一并保存', { exact: true }).waitFor();
     await panel.screenshot({ path: `${output}/04-edited.png` });
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await panel.getByText('已保存，尚未开始生图', { exact: true }).waitFor();
     await page.reload(); await panel.waitFor();
+    assert.equal(await heroTitle.inputValue(), '餐桌上的日常一杯');
+    await advanced.click();
     assert.equal(await hero.inputValue(), edited);
     assert.ok((await picker.innerText()).includes(proof.title));
     assert.equal(calls.filter(call => call.kind === 'IMAGE').length, 0);
@@ -148,19 +167,35 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await until(()=>pending.length===1,'style response ready');pending.shift()();
     // Multipart encoding standardizes line endings to CRLF; compare the text content.
     const prompts = calls.filter(call => call.kind === 'IMAGE').map(call => call.prompt.replaceAll('\r\n', '\n'));
-    assert.ok(prompts[0].startsWith(proof.prompt));assert.ok(!prompts[0].startsWith(edited));
-    assert.equal((await db.detailRun.findUniqueOrThrow({ where: { id: run.id } })).checkpoint.promptReview.pages[0].prompt, edited);
+    const approved = (await db.detailRun.findUniqueOrThrow({ where: { id: run.id } })).checkpoint;
+    assert.match(prompts[0], /headline：从杯口看到杯柄/);
+    assert.ok(prompts[0].startsWith(approved.promptReview.pages[proofIndex].prompt));
+    assert.equal(approved.promptReview.pages[0].prompt, edited);
+    assert.equal(approved.directions[proofIndex].copyBlocks[0].text, '从杯口看到杯柄');
+    assert.equal(approved.brief.facts.find(item => item.id === 'answer-finish').value, '浅灰色');
     while (pending.length) pending.shift()();
     await until(async () => (await db.detailRun.findUniqueOrThrow({ where: { id: run.id } })).status === 'WAITING_SAMPLE_APPROVAL', 'sample approval gate');
     await page.reload();
-    await page.getByRole('button',{name:'风格满意，生成其余页面',exact:true}).waitFor();
+    const approveSample = page.getByRole('button',{name:'确认样图，生成剩余 2 张',exact:true});
+    await approveSample.waitFor();
+    const sampleReview = page.getByRole('region', { name: '风格图确认' });
+    await sampleReview.locator('aside').getByText('从杯口看到杯柄', { exact: true }).waitFor();
+    const enlarge = sampleReview.getByRole('button', { name: /放大样图/ });
+    await enlarge.click();
+    const comparison = page.getByRole('dialog', { name: /样图对照/ });
+    await comparison.getByRole('img', { name: '对照商品原图' }).waitFor();
+    await comparison.getByRole('button', { name: '查看原尺寸' }).click();
+    await comparison.getByRole('button', { name: '适应窗口' }).waitFor();
+    await page.screenshot({path:`${output}/07-sample-comparison.png`});
+    await page.keyboard.press('Escape');
+    await comparison.waitFor({ state: 'hidden' });
     await page.screenshot({path:`${output}/07-sample-approval.png`});
     assert.equal(calls.filter(call=>call.kind==='IMAGE').length,1);
     await page.getByLabel('需要调整的地方').fill('增加局部说明，背景更温暖，不改变杯柄');
     await page.getByRole('button',{name:'按意见修改风格图（可能收费）',exact:true}).click();
     await until(()=>calls.filter(call=>call.kind==='IMAGE').length===2 && pending.length===1,'revised style');pending.shift()();
     await until(async()=>(await db.detailRun.findUniqueOrThrow({where:{id:run.id}})).status==='WAITING_SAMPLE_APPROVAL','new style approval');
-    await page.getByRole('button',{name:'风格满意，生成其余页面',exact:true}).click();
+    await approveSample.click();
     await page.waitForURL(`**/projects/${project.id}/flow/results`);
     await until(()=>calls.filter(call=>call.kind==='IMAGE').length===4 && pending.length===2,'remaining images after approval');
     assert.ok(calls.some(call=>call.kind==='IMAGE' && call.prompt.replaceAll('\r\n','\n').startsWith(edited)));

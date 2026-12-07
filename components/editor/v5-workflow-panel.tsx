@@ -7,6 +7,29 @@ import type { PageDirection, V5Checkpoint } from "@/lib/detail-runs/v5/contracts
 import type { ProductionStage } from "@/lib/detail-runs/v5/flow";
 import { viewNames } from "@/lib/detail-runs/v5/product-identity";
 
+function SupplementSuggestion({ label, value, current, source, evidence, disabled, onAdopt }: {
+  label: string; value: string; current?: string; source: string; evidence?: string;
+  disabled: boolean; onAdopt?: () => void;
+}) {
+  const matches = current?.trim() === value.trim();
+  return <article className="space-y-2 border-t pt-3 text-sm">
+    <h4 className="font-medium">{label}</h4>
+    <dl className={current?.trim() ? "grid gap-2 sm:grid-cols-2" : ""}>
+      {current?.trim() && <div className="min-w-0 rounded-md bg-muted p-2">
+        <dt className="text-muted-foreground">表单当前值</dt><dd className="break-words">{current}</dd>
+      </div>}
+      <div className="min-w-0 rounded-md bg-muted p-2">
+        <dt className="text-muted-foreground">AI 建议值</dt><dd className="break-words">{value}</dd>
+      </div>
+    </dl>
+    {source && <p className="text-muted-foreground">来源 · {source}</p>}
+    {evidence && <p className="break-words text-muted-foreground">{evidence}</p>}
+    {matches ? <p className="text-muted-foreground">表单已有相同值</p> : onAdopt &&
+      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onAdopt}
+        aria-label={`采用建议 · ${label}`}>{current?.trim() ? "替换为建议值" : "采用这条建议"}</Button>}
+  </article>;
+}
+
 export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubmit, step, hideSamples=false, collapsed=false }: { checkpoint: V5Checkpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; hideSamples?:boolean;collapsed?:boolean }) {
   const [brief, setBrief] = useState(cp.brief);
   const [answers, setAnswers] = useState<Record<string,string>>({});
@@ -17,7 +40,10 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubm
   const [plan, setPlan] = useState(cp.strategy);
   const [replanDirection,setReplanDirection]=useState("");
   const simple=cp.interactionMode==="simple";
-  const sourceLabel=(id:string)=>id==="description"?"商品说明":`资料图 ${(cp.sourceAssets?.product.indexOf(id) ?? -1)+1}`;
+  const sourceLabel = (id: string) => {
+    const index = (cp.supplemental?.assetIds ?? cp.sourceAssets?.product)?.indexOf(id) ?? -1;
+    return id === "description" ? "商品说明" : index >= 0 ? `资料图 ${index + 1}` : "已上传资料";
+  };
   const mutate = () => ({ revision: cp.revision, confirmationId: crypto.randomUUID() });
   const editable = !busy && !["PENDING", "RUNNING"].includes(status);
   const show=(...steps:ProductionStage[])=>!step || steps.includes(step);
@@ -27,12 +53,39 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubm
   return <section aria-label="整套策划与样图" className="space-y-5 rounded-2xl border bg-card p-5">
     {!step && <><h2 className="font-semibold">整套策划与样图确认</h2><p className="text-sm text-muted-foreground">确认商品资料 → 策划与提示词 → 样图确认 → 完成其余页面。文字可单独修改，不需要重新生成底图。</p></>}
     {show("facts") && status === "WAITING_INPUT" && brief && <div className="space-y-4">
-      {cp.supplemental?.result && <section className="space-y-3 rounded-lg border p-4"><h3 className="font-medium">AI补充建议 · 尚未采用</h3>{cp.supplemental.result.facts.map(f=><p key={f.id} className="text-sm">{f.label}：{f.value} <span className="text-muted-foreground">（来源：{sourceLabel(f.sourceId)}）</span></p>)}{cp.supplemental.result.answers.map(a=><p key={a.id} className="text-sm">{brief.missingFields.find(f=>f.id===a.id)?.question || a.id}：{a.answer}<br/><span className="text-muted-foreground">依据：{a.evidence || "资料未提供，保持未知"}</span></p>)}<Button variant="outline" disabled={!editable} onClick={()=>{const result=cp.supplemental!.result!;setBrief({...brief,facts:[...brief.facts,...result.facts.filter(f=>!brief.facts.some(old=>old.id===f.id || old.label===f.label))]});setAnswers({...answers,...Object.fromEntries(result.answers.map(a=>[a.id,a.answer]))});}}>核对后采用建议到表单</Button></section>}
+      {cp.supplemental?.result && <section className="space-y-3 rounded-lg border p-4">
+        <h3 className="font-medium">AI 补充建议</h3>
+        {cp.supplemental.result.facts.map(fact => {
+          const existing = brief.facts.find(current => current.id === fact.id) ??
+            brief.facts.find(current => current.label === fact.label);
+          return <SupplementSuggestion key={fact.id} label={fact.label} value={fact.value}
+            current={existing?.value} source={sourceLabel(fact.sourceId)} disabled={!editable}
+            onAdopt={() => setBrief({ ...brief, facts: existing
+              ? brief.facts.map(current => current === existing ? { ...fact, id: existing.id } : current)
+              : [...brief.facts, fact] })}/>;
+        })}
+        {cp.supplemental.result.answers.map(suggestion => {
+          const field = brief.missingFields.find(item => item.id === suggestion.id);
+          if (!field) return null;
+          const hasSource = suggestion.sourceIds.length > 0;
+          return <SupplementSuggestion key={suggestion.id} label={field.question} value={suggestion.answer}
+            current={answers[suggestion.id]} source={suggestion.sourceIds.map(sourceLabel).join("、")}
+            evidence={suggestion.evidence} disabled={!editable}
+            onAdopt={hasSource ? () => setAnswers(current => ({ ...current, [suggestion.id]: suggestion.answer })) : undefined}/>;
+        })}
+        {!cp.supplemental.result.facts.length && !cp.supplemental.result.answers.length &&
+          <p className="text-sm text-muted-foreground">现有资料没有可补充的内容。</p>}
+      </section>}
       <label className="block text-sm">商品名称<Input value={brief.identity} onChange={e=>setBrief({ ...brief, identity: e.target.value })}/></label>
       <label className="block text-sm">品类<Input value={brief.category} onChange={e=>setBrief({ ...brief, category: e.target.value })}/></label>
       <p className="text-sm">确认下列可用事实；不确定的内容请删除，留给场景或可见细节表达。</p>
       {brief.facts.map((fact,i)=><div key={fact.id} className="flex items-start gap-2"><label className="grow text-sm">{fact.label}<Input value={fact.value} onChange={e=>setBrief({ ...brief, facts: brief.facts.map((f,j)=>j===i ? { ...f, value:e.target.value } : f) })}/></label><Button variant="ghost" onClick={()=>setBrief({ ...brief, facts: brief.facts.filter((_,j)=>j!==i) })}>删除</Button></div>)}
-      {brief.missingFields.map(f=><label key={f.id} className="block text-sm">{f.question}<Textarea value={answers[f.id] || ""} onChange={e=>setAnswers({ ...answers, [f.id]:e.target.value })} placeholder={simple?"选填，留空时按现有资料设计":"可填写资料，或写：未知，按现有资料设计"} rows={2}/></label>)}
+      {brief.missingFields.map(field => <label key={field.id} className="block text-sm">
+        {field.question}
+        <Textarea aria-label={field.question} value={answers[field.id] || ""}
+          onChange={event => setAnswers({ ...answers, [field.id]: event.target.value })}
+          placeholder={simple ? "选填，留空时按现有资料设计" : "可填写资料，或写：未知，按现有资料设计"} rows={2}/>
+      </label>)}
       {cp.productIdentity && <fieldset className="space-y-3 rounded-lg border p-4"><legend>核对原图的实际视角</legend><p className="text-sm text-muted-foreground">同角度多张照片仍算单视图；局部特写不算新的整机视角。单视图先生成三视图角色卡。</p>{(cp.sourceAssets?.product || []).map((assetId,i)=><div key={assetId} className="flex flex-wrap gap-3 text-sm"><span>原图 {i+1}</span>{Object.entries(viewNames).map(([value,label])=><label key={value} className="flex items-center gap-1"><input type="checkbox" checked={brief.sourceViews?.find(v=>v.assetId===assetId)?.views.includes(value as keyof typeof viewNames) || false} onChange={e=>{const current=brief.sourceViews?.find(v=>v.assetId===assetId)?.views || [];const views=e.target.checked?[...current,value as keyof typeof viewNames]:current.filter(v=>v!==value);setBrief({...brief,sourceViews:[...(brief.sourceViews || []).filter(v=>v.assetId!==assetId),{assetId,views:views.length?views:["unknown"]}]});}}/>{label}</label>)}</div>)}</fieldset>}
       {simple && <p className="text-sm text-muted-foreground">确认后制作多视图与整套提示词；单视图会先调用图像模型制作角色卡。详情页风格图和整套图片分别等待后续确认。</p>}
       <Button disabled={!editable || (!simple && brief.missingFields.some(f=>!answers[f.id]?.trim()))} onClick={()=>onSubmit("answers", { ...mutate(), brief, authorizeProduction:simple, answers: brief.missingFields.map(f=>({ id:f.id, answer:answers[f.id]?.trim() || "" })) })}>{simple?"确认资料，准备多视图与提示词":cp.productIdentity?"确认资料，进入产品角色卡":"确认资料，开始整套策划"}</Button>

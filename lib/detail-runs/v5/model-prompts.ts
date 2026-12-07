@@ -2,7 +2,8 @@ import type { CreativeStrategy, PageDirection, ProductBrief } from "./contracts"
 import { experienceRules } from "./experience";
 import { identityReferenceInstruction, type ProductIdentity } from "./product-identity";
 import { directionIssues } from "./prompts";
-import { contentUnitText, pageContentIssues, PageContentError, type PageContentRequirement } from "./page-content";
+import { pageContentIssues, PageContentError, type PageContentRequirement } from "./page-content";
+import { imageCopyRelations, imageCopySection } from "./image-prompt-copy";
 import { productIntroductionRules } from "./brand-voice";
 import { editorialRules, editorialFrameInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "./editorial";
 
@@ -114,9 +115,6 @@ ${identityReferenceInstruction(identity?.sourceAssetIds?.length || 1,identity)}
 本页问题：${page.buyerQuestion}。主结论：${page.conclusion}。
 主体：${direction.subject}；镜头：${direction.camera}；产品占比：${direction.productScale}；构图：${direction.composition}；场景：${direction.scene}；光线：${direction.lighting}；材质：${direction.materials}。
 辅助画面：${direction.supportingModules.join("；")}。阅读顺序：${direction.readingOrder}。
-完整内容关系：${direction.contentUnits?.map(u=>`${u.buyerQuestion} → ${contentUnitText(direction,u)}；对应画面：${u.visual}`).join("\n")}。
-以下文案实际绘入图片，语义层级用于组织视觉，不是要印出的字段名：
-${direction.copyBlocks.map(b=>`${b.role}${b.step?` ${b.step}`:""}：${b.text}`).join("\n")}
-按内容自主设计文字层级、留白和图文组合，保持手机阅读清晰、完整、不遮挡商品关键部位。不要照抄参考图画外文案，不要遗漏解释、参数单位、约数、必要限定或步骤，不做事后文字覆盖层。
+${imageCopyRelations(direction)}${imageCopySection(direction)}保持手机阅读清晰、完整、不遮挡商品关键部位。不要照抄参考图画外文案，不要遗漏解释、参数单位、约数、必要限定或步骤，不做事后文字覆盖层。
 原包装文字与标识保留。禁止改变产品轮廓、颜色、控件数量和位置；不可见结构不画成真实事实。缺资料不凭空编造。禁止项：${[...brief.forbiddenClaims,...direction.avoid].join("；")}。`;
 }

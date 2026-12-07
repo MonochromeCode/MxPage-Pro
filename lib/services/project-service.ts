@@ -186,6 +186,43 @@ export async function getProjectDetail(projectId: string) {
   };
 }
 
+export async function getDetailFlowProject(projectId: string, proofAssetIds: string[]) {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: {
+      id: true, name: true, platform: true, modelSnapshot: true,
+      assets: {
+        where: { OR: [{ type: { in: ["MAIN", "ANGLE", "DETAIL", "REFERENCE"] } }, { id: { in: proofAssetIds } }] },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: { id: true, type: true, isMain: true, metadata: true, filePath: true },
+      },
+      sections: {
+        orderBy: { order: "asc" },
+        select: {
+          id: true, type: true, title: true, order: true, currentImageAssetId: true,
+          currentImageAsset: { select: { filePath: true, metadata: true } },
+        },
+      },
+    },
+  });
+  if (!project || isTrashed(project.modelSnapshot)) return null;
+  const snapshot = project.modelSnapshot as { listingPreview?: unknown } | null;
+  return {
+    id: project.id, name: project.name, platform: project.platform,
+    modelSnapshot: { listingPreview: snapshot?.listingPreview },
+    assets: project.assets.map(asset => ({
+      id: asset.id, type: asset.type, isMain: asset.isMain,
+      metadata: { purpose: (asset.metadata as { purpose?: string } | null)?.purpose },
+      url: assetPublicUrl(asset),
+    })),
+    sections: project.sections.map(({ currentImageAsset, ...section }) => ({
+      ...section,
+      currentImageAsset: currentImageAsset && { metadata: currentImageAsset.metadata },
+      imageUrl: assetPublicUrl(currentImageAsset),
+    })),
+  };
+}
+
 export async function updateProject(projectId: string, input: Record<string, unknown>) {
   await assertNoDetailRun(projectId);
   const { modelSnapshot, ...projectPatch } = input;

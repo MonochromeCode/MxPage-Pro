@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { V5WorkflowPanel } from "./v5-workflow-panel";
 import { PromptReviewPanel } from "./prompt-review-panel";
 import { activeFlowStep, flowHref, flowSteps, legacyBatchMismatch, type FlowStep } from "@/lib/detail-runs/v5/flow";
-import type { V5Checkpoint } from "@/lib/detail-runs/v5/contracts";
+import type { V5FlowCheckpoint } from "@/lib/detail-runs/v5/contracts";
 import { fetchApiProgress, readApiResponse, requestErrorMessage } from "@/lib/utils/request-error";
 import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import { ProductPhonePreview, type PreviewSection } from "./product-phone-preview";
@@ -22,8 +22,9 @@ import { platformLabels } from "@/types/domain";
 import { readImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
 import { workflowReferenceAssets } from "@/lib/utils/asset-purpose";
 
-type FlowRun={input?:{idempotencyKey?:string};id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5Checkpoint};
+type FlowRun={input?:{idempotencyKey?:string};id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5FlowCheckpoint};
 type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listingPreview?:ListingPreview}|null;assets:Array<{id:string;type:string;isMain?:boolean;metadata?:unknown;url?:string|null}>;sections:PreviewSection[]};
+type FlowProgress = { run: FlowRun; project: FlowProject };
 type Submit=(action:string,body:unknown)=>Promise<boolean>;
 const titles: Record<FlowStep,string> = { upload:"上传商品素材", product:"核对商品资料", preview:"逐页策划", style:"确认风格样图", results:"生成结果" };
 const stages:Record<string,string>={BRIEF:"正在识别商品与资料",SUPPLEMENT:"正在整理补充建议",SOURCE_READ:"正在读取框选区域",IDENTITY:"正在制作产品多视图",STRATEGY:"正在安排整套页面内容",COMPILE:"正在整理每页完整提示词",GENERATE:"正在生成图片",SAVE_IMAGE:"正在保存图片",SAMPLE_FEEDBACK:"正在根据意见修改风格图"};
@@ -35,7 +36,7 @@ function FlowPlaceholder({label}:{label:string}) {
   </div>;
 }
 
-function IdentityPanel({cp,project,busy,status,onSubmit}:{cp:V5Checkpoint;project:FlowProject;busy:boolean;status:string;onSubmit:Submit}){
+function IdentityPanel({cp,project,busy,status,onSubmit}:{cp:V5FlowCheckpoint;project:FlowProject;busy:boolean;status:string;onSubmit:Submit}){
   const identity=cp.productIdentity!;
   const [prompt,setPrompt]=useState(identity.prompt || ""),[revisionMode,setRevisionMode]=useState(false);
   const [cardLoaded,setCardLoaded]=useState(false);
@@ -92,7 +93,7 @@ function StyleImageCompare({ image, title, originals }: {
   </Dialog.Portal>;
 }
 
-function StyleReview({cp,project,busy,status,onSubmit}:{cp:V5Checkpoint;project:FlowProject;busy:boolean;status:string;onSubmit:Submit}){
+function StyleReview({cp,project,busy,status,onSubmit}:{cp:V5FlowCheckpoint;project:FlowProject;busy:boolean;status:string;onSubmit:Submit}){
   const [feedback,setFeedback]=useState("");
   const [samplePrompts,setSamplePrompts]=useState<Record<number,string>>(()=>Object.fromEntries(cp.samples.indexes.map(index=>[index,cp.promptReview?.pages.find(p=>p.sectionId===cp.images.find(i=>i.index===index)?.sectionId)?.prompt || ""])));
   const [loaded,setLoaded]=useState<string[]>([]);
@@ -217,19 +218,83 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
   const router=useRouter();
   const [project,setProject]=useState(initialProject),[run,setRun]=useState(initialRun);
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(false);
+  const [connectionError, setConnectionError] = useState("");
   const locked=useRef(false),previous=useRef(activeFlowStep(initialRun.checkpoint));
+  const refreshSequence = useRef(0);
   const cp=run.checkpoint,current=activeFlowStep(cp),running=["PENDING","RUNNING"].includes(run.status)||run.draining;
   const base=`/api/projects/${project.id}`;
-  const refresh=useCallback(async(signal?:AbortSignal)=>{
-    const r=await fetchApiProgress(`${base}/detail-runs/${initialRun.id}`,signal),p=await fetchApiProgress(base,signal);
-    if(!signal?.aborted){setRun(r);setProject(p);}
-  },[base,initialRun.id]);
-  useEffect(()=>{let stopped=false;const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;const tick=async()=>{try{await refresh(controller.signal);}catch(e){if(!stopped)setError(requestErrorMessage(e));}if(!stopped)timer=setTimeout(tick,running?2500:15000);};void tick();return()=>{stopped=true;controller.abort();clearTimeout(timer);};},[refresh,running]);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const sequence = ++refreshSequence.current;
+    try {
+      const progress = await fetchApiProgress<FlowProgress>(`${base}/detail-runs/${initialRun.id}?view=flow`, signal);
+      if (signal?.aborted || sequence !== refreshSequence.current) return;
+      setRun(progress.run);
+      setProject(progress.project);
+      setConnectionError("");
+    } catch (failure) {
+      if (signal?.aborted || sequence !== refreshSequence.current) return;
+      setConnectionError(requestErrorMessage(failure, "暂时无法同步进度，已显示的图片会保留。"));
+      throw failure;
+    }
+  }, [base, initialRun.id]);
+  useEffect(() => {
+    if (busy) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let inFlight: AbortController | undefined;
+    const interval = running ? 2500 : 30000;
+    const poll = async () => {
+      if (stopped || inFlight || locked.current || document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      const controller = new AbortController();
+      inFlight = controller;
+      try { await refresh(controller.signal); }
+      catch {}
+      finally {
+        if (inFlight === controller) {
+          inFlight = undefined;
+          if (!stopped) timer = setTimeout(poll, interval);
+        }
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimeout(timer);
+        inFlight?.abort();
+        inFlight = undefined;
+      } else void poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    void poll();
+    return () => {
+      stopped = true;
+      inFlight?.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+    };
+  }, [busy, refresh, running]);
   useEffect(()=>{if(previous.current!==current){if(step===previous.current)router.replace(flowHref(project.id,current));previous.current=current;}},[current,step,project.id,router]);
-  async function submit(action:string,body:unknown){
-    if(locked.current)return false;locked.current=true;setBusy(true);setError("");
-    try{const r=await fetch(`${base}/detail-runs/${run.id}/${action}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(readApiResponse);setRun(r);await refresh();return true;}
-    catch(e){setError(requestErrorMessage(e));return false;}finally{locked.current=false;setBusy(false);}
+  async function submit(action: string, body: unknown) {
+    if (locked.current) return false;
+    locked.current = true;
+    refreshSequence.current++;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await fetch(`${base}/detail-runs/${run.id}/${action}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      }).then(readApiResponse<FlowRun>);
+      setRun(updated);
+      return true;
+    } catch (failure) {
+      setError(requestErrorMessage(failure));
+      return false;
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
   }
   const runKey = run.input?.idempotencyKey;
   const batchId = runKey?.startsWith("batch:") ? runKey.slice(6) : undefined;
@@ -250,9 +315,10 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
     }
   }
   async function upload(files:File[]){
-    if(locked.current)return;locked.current=true;setBusy(true);setError("");
-    try{for(const file of files)await fetch(`${base}/assets/upload`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"DETAIL",uploadKey:crypto.randomUUID(),...await fileToBase64Payload(file)})}).then(readApiResponse);await refresh();}
-    catch(e){setError(requestErrorMessage(e));}finally{locked.current=false;setBusy(false);}
+    if(locked.current)return;locked.current=true;refreshSequence.current++;setBusy(true);setError("");
+    try{for(const file of files)await fetch(`${base}/assets/upload`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"DETAIL",uploadKey:crypto.randomUUID(),...await fileToBase64Payload(file)})}).then(readApiResponse);}
+    catch(e){setError(requestErrorMessage(e));}
+    finally {locked.current=false;setBusy(false);}
   }
   const failed=["FAILED","PARTIAL","INTERRUPTED","CANCELED"].includes(run.status),generated=cp.images.filter(i=>i.assetId).length;
   const legacyGate=run.status==="WAITING_STRATEGY"?"strategy":run.status==="WAITING_DESIGN"?"design":undefined;
@@ -280,6 +346,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
       {cp.strategy?.pages.some(p=>p.kind==="DETAIL") && cp.strategy.pages.filter(p=>p.kind==="DETAIL").every(p=>cp.images.find(i=>i.index===p.index)?.assetId) && <a className={buttonVariants()} href={`${base}/export/long-image`}>下载详情长图</a>}</div>}
     </header>
     {error && <p role="alert" className="rounded-lg border border-destructive p-3 text-sm text-destructive">{error}</p>}
+    {connectionError && <p role="status" className="text-sm text-muted-foreground">{connectionError}</p>}
     {(running || busy) && <section className="flow-activity">
       <div role="status" className="flex flex-wrap items-center gap-2 text-sm"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin"/><span>{activity || "正在处理"}</span>
         {running && planning && <span className="text-muted-foreground">已整理 {Object.keys(cp.directions).length} / {planning.pages.length} 页</span>}
@@ -298,7 +365,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
       {step==="product" && <div className="flow-product-grid">
         <aside className="flow-panel space-y-3"><h2>商品原图</h2><div className="flex flex-wrap gap-3">{photos.map(photo=><img key={photo.id} src={photo.url} className="max-h-72 min-w-0 rounded-lg border object-contain first:w-full" alt={photo.label}/>)}</div></aside><div className="min-w-0 space-y-4">
         {run.status==="WAITING_INPUT" && <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4"><label className="text-sm">添加参数、说明书或更多视角图片<input aria-label="上传补充资料图片" className="mt-2 block text-sm" type="file" multiple accept="image/*" disabled={busy} onChange={e=>{void upload(Array.from(e.target.files || []));e.target.value="";}}/></label><Button variant="outline" disabled={busy} onClick={()=>submit("suggestions",{revision:cp.revision,confirmationId:crypto.randomUUID(),authorizePlanning:true})}>AI整理补充建议</Button><p className="w-full text-xs text-muted-foreground">AI只根据已有资料整理，没有依据就保持未知；建议需要你核对采用，不会自动写成事实。</p></section>}
-        {running && !cp.brief ? <FlowPlaceholder label="正在从原图提取商品资料"/> : <V5WorkflowPanel key={`${run.id}:facts:${Boolean(cp.brief)}`} step="facts" checkpoint={cp} status={run.status} sections={project.sections} photos={photos} busy={busy || Boolean(run.draining)} onSubmit={submit}/>}
+        {running && !cp.brief ? <FlowPlaceholder label="正在从原图提取商品资料"/> : <V5WorkflowPanel key={`${run.id}:facts:${Boolean(cp.brief)}`} runId={run.id} step="facts" checkpoint={cp} status={run.status} sections={project.sections} photos={photos} busy={busy || Boolean(run.draining)} onSubmit={submit}/>}
       </div></div>}
       {step==="preview" && <>
         {cp.productIdentity?.approvedAt ? <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm">商品原图与已确认的多视图</summary><IdentityPanel cp={cp} project={project} status={run.status} busy={busy} onSubmit={submit}/></details> : cp.productIdentity?.mode && <IdentityPanel key={`${cp.revision}:${cp.productIdentity.assetId}`} cp={cp} project={project} status={run.status} busy={busy} onSubmit={submit}/>}

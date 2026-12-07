@@ -1,14 +1,31 @@
 "use client";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { PageDirection, V5Checkpoint } from "@/lib/detail-runs/v5/contracts";
+import { factSchema, type PageDirection, type ProductBrief, type V5FlowCheckpoint } from "@/lib/detail-runs/v5/contracts";
 import type { ProductionStage } from "@/lib/detail-runs/v5/flow";
-import { viewNames } from "@/lib/detail-runs/v5/product-identity";
+import { sourceViewSchema, viewNames } from "@/lib/detail-runs/v5/product-identity";
 import { matchesConflictFact, sourceConflictKey, type SourceField, type SourceReading } from "@/lib/detail-runs/v5/source-review";
 import { SourceReadingDialog, type SourcePhoto } from "./source-reading-dialog";
 import type { ReactNode } from "react";
+
+const factsDraftSchema = z.object({
+  brief: z.object({ identity: z.string(), category: z.string(), facts: z.array(factSchema), sourceViews: z.array(sourceViewSchema).max(8).optional() }),
+  answers: z.record(z.string(), z.string()),
+  answerSources: z.record(z.string(), z.string().optional()),
+  conflictChoices: z.record(z.string(), z.object({ value: z.string(), sourceId: z.string().optional() }).optional()),
+});
+
+function editableFacts(brief: ProductBrief) {
+  const { identity, category, facts, sourceViews } = brief;
+  return { identity, category, facts, sourceViews };
+}
+
+function clearFactsDraft(key: string) {
+  try { localStorage.removeItem(key); } catch {}
+}
 
 function SupplementSuggestion({ label, value, current, source, evidence, disabled, onAdopt }: {
   label: string; value: string; current?: string; source: ReactNode; evidence?: string;
@@ -33,11 +50,12 @@ function SupplementSuggestion({ label, value, current, source, evidence, disable
   </article>;
 }
 
-export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos = [], onSubmit, step, hideSamples=false, collapsed=false }: { checkpoint: V5Checkpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; photos?: SourcePhoto[]; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; hideSamples?:boolean;collapsed?:boolean }) {
+export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos = [], onSubmit, step, runId, hideSamples=false, collapsed=false }: { checkpoint: V5FlowCheckpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; photos?: SourcePhoto[]; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; runId?:string; hideSamples?:boolean;collapsed?:boolean }) {
   const [brief, setBrief] = useState(cp.brief);
   const [answers, setAnswers] = useState<Record<string,string>>({});
   const [answerSources, setAnswerSources] = useState<Record<string, string | undefined>>({});
   const [conflictChoices, setConflictChoices] = useState<Record<string, { value: string; sourceId?: string } | undefined>>({});
+  const [draftState, setDraftState] = useState<"loading" | "ready" | "saved" | "unavailable">("loading");
   const [sourceTarget, setSourceTarget] = useState<{ field: SourceField; assetId?: string }>();
   const [selected, setSelected] = useState(0);
   const [direction, setDirection] = useState<PageDirection | undefined>(cp.directions[0]);
@@ -45,6 +63,43 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
   const [paid, setPaid] = useState(false);
   const [plan, setPlan] = useState(cp.strategy);
   const [replanDirection,setReplanDirection]=useState("");
+  const draftKey = runId && (!step || step === "facts") && cp.brief ? `mxpage:detail-facts:v1:${runId}` : undefined;
+  const storedDraft = draftKey && brief && !cp.inputConfirmed ? JSON.stringify({
+    brief: editableFacts(brief), answers, answerSources, conflictChoices,
+  }) : undefined;
+  const factsChanged = !!(brief && cp.brief && JSON.stringify(editableFacts(brief)) !== JSON.stringify(editableFacts(cp.brief))) ||
+    Object.values(answers).some(Boolean) || Object.values(conflictChoices).some(Boolean);
+  const draftLoaded = draftState !== "loading";
+  useEffect(() => {
+    if (!draftKey) return;
+    if (cp.inputConfirmed) {
+      clearFactsDraft(draftKey);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(draftKey);
+      const saved = raw && factsDraftSchema.safeParse(JSON.parse(raw));
+      if (saved && saved.success) {
+        setBrief(current => current && { ...current, ...saved.data.brief });
+        setAnswers(saved.data.answers);
+        setAnswerSources(saved.data.answerSources);
+        setConflictChoices(saved.data.conflictChoices);
+      }
+      setDraftState("ready");
+    } catch {
+      setDraftState("unavailable");
+    }
+  }, [draftKey, cp.inputConfirmed]);
+  useEffect(() => {
+    if (!draftKey || !storedDraft || !draftLoaded) return;
+    try {
+      if (factsChanged) localStorage.setItem(draftKey, storedDraft);
+      else localStorage.removeItem(draftKey);
+      setDraftState(factsChanged ? "saved" : "ready");
+    } catch {
+      setDraftState("unavailable");
+    }
+  }, [draftKey, storedDraft, draftLoaded, factsChanged]);
   const simple=cp.interactionMode==="simple";
   const sourceLabel = (id: string) => {
     const index = (cp.supplemental?.assetIds ?? cp.sourceAssets?.product)?.indexOf(id) ?? -1;
@@ -56,7 +111,7 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
   const conflicts = cp.sourceConflicts ?? [];
   const reading = cp.sourceReading;
   const matchingReading = reading?.field.id === sourceTarget?.field.id && reading?.field.kind === sourceTarget?.field.kind ? reading : undefined;
-  const canReview = editable && status === "WAITING_INPUT";
+  const canReview = editable && status === "WAITING_INPUT" && (!draftKey || draftLoaded);
   const source = (id: string, field: SourceField) => photos.some(photo => photo.id === id)
     ? <button type="button" className="underline underline-offset-4" aria-label={`查看${sourceLabel(id)} · ${field.label}`}
         onClick={() => setSourceTarget({ field, assetId: id })}>{sourceLabel(id)}</button>
@@ -186,10 +241,17 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
       </div>)}
       {cp.productIdentity && <fieldset className="space-y-3 rounded-lg border p-4"><legend>核对原图的实际视角</legend><p className="text-sm text-muted-foreground">同角度多张照片仍算单视图；局部特写不算新的整机视角。单视图先生成三视图角色卡。</p>{(cp.sourceAssets?.product || []).map((assetId,i)=><div key={assetId} className="flex flex-wrap gap-3 text-sm"><span>原图 {i+1}</span>{Object.entries(viewNames).map(([value,label])=><label key={value} className="flex items-center gap-1"><input type="checkbox" checked={brief.sourceViews?.find(v=>v.assetId===assetId)?.views.includes(value as keyof typeof viewNames) || false} onChange={e=>{const current=brief.sourceViews?.find(v=>v.assetId===assetId)?.views || [];const views=e.target.checked?[...current,value as keyof typeof viewNames]:current.filter(v=>v!==value);setBrief({...brief,sourceViews:[...(brief.sourceViews || []).filter(v=>v.assetId!==assetId),{assetId,views:views.length?views:["unknown"]}]});}}/>{label}</label>)}</div>)}</fieldset>}
       {simple && <p className="text-sm text-muted-foreground">确认后制作多视图与整套提示词；单视图会先调用图像模型制作角色卡。详情页风格图和整套图片分别等待后续确认。</p>}
+      {factsChanged && draftKey && <p role="status" className="text-sm text-muted-foreground">
+        {draftState === "saved" ? "资料草稿已保存在此浏览器，确认后才用于策划。" :
+          draftState === "unavailable" ? "此浏览器暂时无法保存草稿。请在离开页面前确认资料。" : "正在保存资料草稿…"}
+      </p>}
       <Button disabled={!canReview || conflicts.some(conflict => !conflictChoices[sourceConflictKey(conflict)]) ||
         (!simple && brief.missingFields.some(field => !answers[field.id]?.trim() && !conflicts.some(conflict => conflict.fieldId === field.id)))}
-        onClick={() => onSubmit("answers", { ...mutate(), brief, authorizeProduction: simple, conflictChoices,
-          answers: brief.missingFields.map(field => ({ id: field.id, answer: answers[field.id]?.trim() || "", sourceId: answerSources[field.id] })) })}>
+        onClick={async () => {
+          const saved = await onSubmit("answers", { ...mutate(), brief, authorizeProduction: simple, conflictChoices,
+            answers: brief.missingFields.map(field => ({ id: field.id, answer: answers[field.id]?.trim() || "", sourceId: answerSources[field.id] })) });
+          if (saved && draftKey) clearFactsDraft(draftKey);
+        }}>
         {simple ? "确认资料，准备多视图与提示词" : cp.productIdentity ? "确认资料，进入产品角色卡" : "确认资料，开始整套策划"}
       </Button>
     </div>}

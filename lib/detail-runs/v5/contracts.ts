@@ -88,3 +88,10 @@ export type V5Checkpoint = {
   mutations?: Record<string, string>;
   history?: Array<{ revision: number; research?: ResearchSnapshot; strategy?: CreativeStrategy; pageContentRequirements?: V5Checkpoint["pageContentRequirements"]; directions: Record<string, PageDirection>; promptReview?: PromptReview; images: V5Checkpoint["images"]; samples: V5Checkpoint["samples"] }>;
 };
+
+export type V5FlowCheckpoint = Pick<V5Checkpoint,
+  "workflowVersion" | "revision" | "sourceAssets" | "productIdentity" | "interactionMode" |
+  "renderMode" | "supplemental" | "sourceConflicts" | "sourceReading" | "brief" | "inputConfirmed" |
+  "research" | "strategy" | "pageContentRequirements" | "directions" | "promptReview" |
+  "samples" | "images" | "requests"
+> & { history?: Pick<NonNullable<V5Checkpoint["history"]>[number], "samples" | "images">[] };

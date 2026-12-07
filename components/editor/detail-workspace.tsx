@@ -220,14 +220,14 @@ export function DetailWorkspace({ initialProject, pageMode = "preview", editSect
   if (pageMode === "prompts") return <div className="mx-auto max-w-5xl space-y-6">
     <header><Link className="text-sm text-muted-foreground" href="/history">← 我的作品</Link><h1 className="mt-3 text-2xl font-semibold">{project.name} · 提示词确认</h1><p className="mt-2 text-sm text-muted-foreground">确认逐页提示词 → 生成图片 → 最终预览与下载</p></header>
     {connectionError && <p role="alert" className="text-sm text-amber-700">{connectionError}</p>}
-    {isV5 && run && <V5WorkflowPanel key={`${run.id}:${run.status}:${(run.checkpoint as unknown as V5Checkpoint).revision}`} checkpoint={run.checkpoint as unknown as V5Checkpoint} status={run.status} sections={sections} busy={busy} onSubmit={control}/>}
+    {isV5 && run && <V5WorkflowPanel key={`${run.id}:${run.status}:${(run.checkpoint as unknown as V5Checkpoint).revision}`} runId={run.id} checkpoint={run.checkpoint as unknown as V5Checkpoint} status={run.status} sections={sections} busy={busy} onSubmit={control}/>}
     {waitingPrompts && run?.checkpoint.promptReview ? <PromptReviewPanel key={run.id} review={run.checkpoint.promptReview} busy={busy} localText={isV5} onSubmit={control}/> : <p role="status" className="text-sm text-muted-foreground">{loaded ? "正在进入最终预览…" : "正在读取已保存的提示词…"}</p>}
   </div>;
   if (waitingPrompts) return <p role="status" className="text-sm text-muted-foreground">正在进入独立提示词确认页…</p>;
   if (!loaded) return <p role="status" className="text-sm text-muted-foreground">{connectionError || "正在读取任务进度…"}</p>;
   return <div className="space-y-6">
     {editSectionId && isV5 && <Link className="text-sm underline" href={flowHref(project.id,"results")}>← 返回整套预览</Link>}
-    {isV5 && run && !editSectionId && <V5WorkflowPanel key={`${run.id}:${run.status}:${(run.checkpoint as unknown as V5Checkpoint).revision}`} checkpoint={run.checkpoint as unknown as V5Checkpoint} status={run.status} sections={sections} busy={busy} onSubmit={control}/>}
+    {isV5 && run && !editSectionId && <V5WorkflowPanel key={`${run.id}:${run.status}:${(run.checkpoint as unknown as V5Checkpoint).revision}`} runId={run.id} checkpoint={run.checkpoint as unknown as V5Checkpoint} status={run.status} sections={sections} busy={busy} onSubmit={control}/>}
     <header className="flex flex-wrap items-start justify-between gap-4"><div><Link className="text-sm text-muted-foreground" href="/history">← 我的作品</Link><h1 className="mt-3 text-2xl font-semibold">{project.name}</h1><p className="mt-2 text-sm text-muted-foreground">整套商品图 · 预览、修改与下载</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !availableImages} onClick={() => downloadOutput("images")}><Download className="mr-2 h-4 w-4"/>分图 ZIP{availableImages ? `（${availableImages}）` : ""}</Button><Button disabled={!completeDetails || busy || Boolean(active)} onClick={() => downloadOutput("long-image")}>下载详情长图</Button></div></header>
     {downloadLink && <p role="status" className="text-sm text-muted-foreground">文件已准备好。如未自动下载，<a href={downloadLink.url} download={downloadLink.name} className="text-foreground underline underline-offset-4">点击保存 {downloadLink.name}</a>。</p>}
     {showProgress && run && <section aria-label="任务进度" className="space-y-2" aria-live="polite">

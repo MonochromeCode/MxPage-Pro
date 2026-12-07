@@ -16,6 +16,8 @@ Review and adopt AI suggestions one at a time, with the current and suggested va
 
 Product recognition checks model numbers, values and units against source photos. Product facts use concise wording and show their sources separately. Open a source photo to zoom in and select small print. The AI reads the selected area and lets you adopt the result. When sources disagree on a field, compare the values and original wording, then pick a value, enter one manually, or skip it.
 
+Product facts in progress are saved in the current browser and restored after a refresh. Confirm the facts to use them in planning. Recognition results stay attached to their original crop. After changing the selection, return to the last crop or submit the new one. The five-step workspace pauses progress polling while hidden and syncs when you return.
+
 When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
 
 <details>

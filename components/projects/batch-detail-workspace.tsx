@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useImageCapabilities, ImageCapabilitySummary, ImageQualitySelect } from "@/components/providers/image-capability-controls";
 import { Textarea } from "@/components/ui/textarea";
+import { batchTodoGroups } from "@/lib/detail-runs/batch-todos";
 import { groupProductFiles } from "@/lib/detail-runs/batch-files";
 import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import { contentLanguageLabels, contentLanguageOptions, type ContentLanguage } from "@/lib/utils/content-language";
@@ -50,6 +51,7 @@ export function BatchDetailWorkspace({ translation = false }: { translation?: bo
   const upload = useRef<{ id: string; projects: { id: string; uploaded: number; styleUploaded: number }[] }>({ id: "", projects: [] });
   const [previews, setPreviews] = useState<string[]>([]);
   const running = !!batch && ["PENDING", "RUNNING"].includes(batch.status);
+  const todos = !translation && batch ? batchTodoGroups(batch.items) : [];
   const finishing = !running && !!batch?.items.some(item => item.status === "RUNNING");
   const hasFailedImages = !!batch?.items.some(item => (item.translationProgress?.failed || 0) > 0);
   const hasPending = !!batch?.items.some(item => item.status !== "COMPLETED" && (!item.translationProgress || item.translationProgress.completed + item.translationProgress.failed < item.translationProgress.total));
@@ -163,6 +165,15 @@ export function BatchDetailWorkspace({ translation = false }: { translation?: bo
     </>}
     {pollError && <p role="alert" className="text-sm text-destructive">{pollError} <Button variant="ghost" size="sm" onClick={reset}>清除本地批次视图</Button></p>}
     {batch && <div className="space-y-5"><div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-5"><div><p className="font-medium">已完成 {batch.items.filter(i=>i.status==="COMPLETED").length} / {batch.items.length} 套</p><p className="mt-1 text-sm text-muted-foreground">{running ? translation ? "正在后台翻译，每张完成即保存，可刷新页面查看进度。" : "正在后台逐套生成，可切换模式或刷新页面。" : finishing ? "正在保存当前图片请求，请稍后继续。" : batch.status === "WAITING_PROMPTS" ? "提示词已准备好，请打开每件作品确认后再生成图片。" : batch.error || (batch.status === "SUCCESS" ? (translation ? "全部翻译完成" : "全部生成完成") : batch.status === "CANCELED" ? "批次已停止，可继续未完成任务。" : "仍有未完成任务，请查看各商品状态。")}</p></div><div className="flex flex-wrap gap-2">{running ? <Button disabled={busy} variant="outline" onClick={()=>control("cancel")}>停止批次</Button> : <><Button disabled={busy || finishing} variant="outline" onClick={reset}>新建批次</Button>{!["SUCCESS", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL", "WAITING_IDENTITY", "WAITING_STRATEGY", "WAITING_DESIGN"].includes(batch.status) && (!translation || hasPending) && <Button disabled={busy || finishing} onClick={()=>control("resume")}>继续未完成队列</Button>}{translation && hasFailedImages && <Button disabled={busy || finishing} onClick={()=>control("resume", true)}>重试失败图片</Button>}</>}</div></div>
+      {todos.length > 0 && <section aria-label="批量待办" className="space-y-3 rounded-2xl border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">批量待办</h2>
+          <Link className="text-sm underline" href={`/projects/${todos[0].items[0].projectId}/editor`}>处理下一个</Link>
+        </div>
+        {todos.map(group => <div key={group.label} className="flex flex-wrap items-baseline gap-3">
+          <h3 className="text-sm font-medium">{group.label}（{group.items.length}）</h3>
+          {group.items.map(item => <Link key={item.projectId} className="text-sm underline" href={`/projects/${item.projectId}/editor`}>{item.name}</Link>)}
+        </div>)}
+      </section>}
       {translation && hasFailedImages && <p className="text-xs text-muted-foreground">超时或中断的请求可能已在上游执行。点击“重试失败图片”会重新请求这些图片，可能再次计费；已成功译图不会重做。</p>}
       {batch.items.map(item=><article key={item.projectId} className="space-y-4 rounded-2xl border bg-card p-5"><div className="flex items-start justify-between gap-4"><div><h2 className="font-semibold">{item.name}</h2>{item.language && <p className="mt-1 text-sm">{contentLanguageLabels[item.language]}</p>}<p className="mt-1 text-sm text-muted-foreground">{translation && item.status === "RUNNING" ? "翻译中" : labels[item.status] || item.status} · {item.message}</p></div>{item.ready !== false && <Link className="shrink-0 text-sm underline" href={`/projects/${item.projectId}/editor`}>{item.status === "WAITING_PROMPTS" ? "确认提示词" : item.status === "WAITING_INPUT" ? "补充信息" : "打开作品"}</Link>}</div>{item.translationProgress && <progress className="h-2 w-full" aria-label={`${item.name}翻译进度`} value={item.translationProgress.completed} max={item.translationProgress.total}/>} {!!item.failures?.length && <ul className="space-y-1 text-sm text-destructive">{item.failures.map((failure,i)=><li key={i}>{failure.title}：{failure.message}</li>)}</ul>}{item.images.length > 0 && <div className="flex gap-3 overflow-x-auto pb-2">{item.images.map(image=><Link key={image.id} href={`/projects/${item.projectId}/editor`} className="shrink-0"><img src={image.url || ""} alt={translation ? "翻译结果" : image.type === "HERO" ? "生成头图" : "生成详情图"} className="h-48 w-36 rounded-xl border object-contain"/></Link>)}</div>}{item.images.length > 0 && <Link className="inline-block text-sm underline" href={`/api/projects/${item.projectId}/export/images`}>下载已完成图片 ZIP</Link>}</article>)}
     </div>}

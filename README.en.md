@@ -10,6 +10,8 @@
 
 The five-step workflow includes per-page prompt review, a style proof and export. Interrupted storyboards can resume with missing pages, and CloseAI users can save their default image models.
 
+Review planned shots side by side, see similar adjacent compositions, and select the page for the first style proof. Prompts use the chosen image language. Batch review groups products by the confirmation they need and links to the next item.
+
 When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
 
 <details>

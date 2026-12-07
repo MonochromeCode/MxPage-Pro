@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export type PromptReview = {
   revision: number;
+  sampleSectionId?: string;
   pages: Array<{ sectionId: string; title: string; kind: "HERO" | "DETAIL"; prompt: string }>;
   approvedAt?: string;
   confirmationId?: string;

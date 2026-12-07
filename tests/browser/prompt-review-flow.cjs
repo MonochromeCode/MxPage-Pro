@@ -72,7 +72,7 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
   fs.mkdirSync(output, { recursive: true });
   const project = await db.project.create({ data: {
     name: '陶瓷杯 · 提示词流程验收', description: '陶瓷杯，圆形杯口，单侧杯柄。只展示已知外观。', platform: 'general_ecommerce', style: 'generic_clean',
-    modelSnapshot: { creationBrief: { name: '陶瓷杯 · 提示词流程验收', description: '陶瓷杯，圆形杯口，单侧杯柄。只展示已知外观。', visualDirection: '暖白背景，自然光', uncertainties: [] }, previewConfig: { heroImageCount: 1, detailSectionCount: 2, quality: 'low' } },
+    modelSnapshot: { creationBrief: { name: '陶瓷杯 · 提示词流程验收', description: '陶瓷杯，圆形杯口，单侧杯柄。只展示已知外观。', visualDirection: '暖白背景，自然光', uncertainties: [] }, previewConfig: { heroImageCount: 1, detailSectionCount: 2, quality: 'low', contentLanguage: 'ja-JP' } },
   } });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1050 }, deviceScaleFactor: 1 });
   await context.addInitScript(({ url }) => localStorage.setItem('mxpage:provider-credentials:v1', JSON.stringify({ apiKey: 'isolated-test-key', baseUrl: url })), { url: providerUrl });
@@ -114,6 +114,14 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     const hero = page.getByRole('textbox', { name: '第 1 页完整提示词', exact: true });
     const original = await hero.inputValue();
     assert.equal(original, run.checkpoint.promptReview.pages[0].prompt);
+    assert.ok(original.includes('Japanese（ja-JP）'));
+    assert.ok(!original.includes('全部中文文案'));
+    await panel.getByRole('heading', { name: '策划分镜总览' }).waitFor();
+    const proofIndex = run.checkpoint.samples.indexes[0] === 1 ? 2 : 1;
+    const proof = run.checkpoint.promptReview.pages[proofIndex];
+    const picker = panel.getByRole('combobox', { name: '风格样图页' });
+    await picker.click();
+    await page.getByRole('option', { name: `第 ${proofIndex + 1} 页 · ${proof.title}`, exact: true }).click();
     await panel.screenshot({ path: `${output}/02-hero-prompt.png` });
     const outline=panel.getByRole('navigation',{name:'逐页目录'});
     assert.equal(await outline.getByRole('button').count(),3);
@@ -129,6 +137,7 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await panel.getByText('已保存，尚未开始生图', { exact: true }).waitFor();
     await page.reload(); await panel.waitFor();
     assert.equal(await hero.inputValue(), edited);
+    assert.ok((await picker.innerText()).includes(proof.title));
     assert.equal(calls.filter(call => call.kind === 'IMAGE').length, 0);
     await panel.screenshot({ path: `${output}/05-reload-preserved.png` });
     await page.getByRole('button', { name: '确认提示词，生成一张风格图', exact: true }).click();
@@ -139,7 +148,7 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await until(()=>pending.length===1,'style response ready');pending.shift()();
     // Multipart encoding standardizes line endings to CRLF; compare the text content.
     const prompts = calls.filter(call => call.kind === 'IMAGE').map(call => call.prompt.replaceAll('\r\n', '\n'));
-    assert.ok(run.checkpoint.promptReview.pages.slice(1).some(p=>prompts[0].startsWith(p.prompt)));assert.ok(!prompts[0].startsWith(edited));
+    assert.ok(prompts[0].startsWith(proof.prompt));assert.ok(!prompts[0].startsWith(edited));
     assert.equal((await db.detailRun.findUniqueOrThrow({ where: { id: run.id } })).checkpoint.promptReview.pages[0].prompt, edited);
     while (pending.length) pending.shift()();
     await until(async () => (await db.detailRun.findUniqueOrThrow({ where: { id: run.id } })).status === 'WAITING_SAMPLE_APPROVAL', 'sample approval gate');
@@ -221,6 +230,22 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     assert.equal(calls.filter(call => ['IMAGE_REVIEW', 'SET_REVIEW'].includes(call.kind)).length, 0);
     assert.equal(await page.getByRole('region', { name: '设计检查', exact: true }).count(), 0);
     assert.equal(await page.getByText('质量检查耗时', { exact: true }).count(), 0);
+    const batchId = 'e9e03eb1-ea78-499b-afc5-812ea1271740';
+    await db.detailRun.update({ where: { id: run.id }, data: { input: { ...finalRun.input, idempotencyKey: `batch:${batchId}` } } });
+    const items = [
+      { projectId: project.id, name: '待核对的杯子', status: 'WAITING_INPUT', images: [] },
+      { projectId: 'another-product', name: '待校样的杯子', status: 'WAITING_SAMPLE_APPROVAL', images: [] },
+    ];
+    await context.route(`**/api/detail-batches/${batchId}`, route => route.fulfill({ json: { success: true, data: { id: batchId, status: 'WAITING_SAMPLE_APPROVAL', items } } }));
+    await page.goto(`${baseUrl}/?batch=${batchId}`);
+    const todos = page.getByRole('region', { name: '批量待办' });
+    await todos.getByRole('heading', { name: '待核对资料（1）' }).waitFor();
+    await todos.getByRole('heading', { name: '待确认样图（1）' }).waitFor();
+    await todos.getByRole('link', { name: '处理下一个' }).click();
+    await page.waitForURL(`**/projects/${project.id}/flow/results`);
+    await page.route('**/projects/another-product/editor', route => route.fulfill({ contentType: 'text/html', body: '<main>下一件商品</main>' }));
+    await page.getByRole('navigation', { name: '批次导航' }).getByRole('button', { name: '处理下一个' }).click();
+    await page.waitForURL('**/projects/another-product/editor');
     const result = { status: 'PASS', isolated: true, paidRequests: 0, initialStyleImages:1, feedbackRevisions:1, remainingImagesAfterSampleApproval:2, generatedTextByImageModel:true, exactEditedPromptSent: true, draftSurvivedReload: true, finalStatus: 'COMPLETED', zipDownloaded: true, longImageDownloaded:true, errors, calls: calls.map(({ kind, model }) => ({ kind, model })), screenshots: fs.readdirSync(output).filter(name => name.endsWith('.png')) };
     fs.writeFileSync(`${output}/results.json`, JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));

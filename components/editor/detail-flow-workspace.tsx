@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { LayoutGrid, Loader2, Smartphone, X } from "lucide-react";
+import { batchTodoGroups } from "@/lib/detail-runs/batch-todos";
 import { FlowSteps } from "./flow-steps";
 import { buttonVariants, Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -19,7 +20,7 @@ import type { ListingPreview } from "./taobao-product-preview";
 import { imageDisplayProgress } from "@/lib/tasks/image-progress";
 import { platformLabels } from "@/types/domain";
 
-type FlowRun={id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5Checkpoint};
+type FlowRun={input?:{idempotencyKey?:string};id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5Checkpoint};
 type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listingPreview?:ListingPreview}|null;assets:Array<{id:string;url?:string|null}>;sections:PreviewSection[]};
 type Submit=(action:string,body:unknown)=>Promise<boolean>;
 const titles: Record<FlowStep,string> = { upload:"上传商品素材", product:"核对商品资料", preview:"逐页策划", style:"确认风格样图", results:"生成结果" };
@@ -146,6 +147,24 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
     try{const r=await fetch(`${base}/detail-runs/${run.id}/${action}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(readApiResponse);setRun(r);await refresh();return true;}
     catch(e){setError(requestErrorMessage(e));return false;}finally{locked.current=false;setBusy(false);}
   }
+  const runKey = run.input?.idempotencyKey;
+  const batchId = runKey?.startsWith("batch:") ? runKey.slice(6) : undefined;
+  async function nextBatchItem() {
+    if (!batchId || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/detail-batches/${encodeURIComponent(batchId)}`, { cache: "no-store" });
+      const batch = await readApiResponse<{ items: { projectId: string; status: string; ready?: boolean }[] }>(response);
+      const next = batchTodoGroups(batch.items.filter(item => item.projectId !== project.id))[0]?.items[0];
+      window.location.assign(next ? `/projects/${encodeURIComponent(next.projectId)}/editor` : `/?batch=${encodeURIComponent(batchId)}`);
+    } catch (failure) {
+      setError(requestErrorMessage(failure));
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
   async function upload(files:File[]){
     if(locked.current)return;locked.current=true;setBusy(true);setError("");
     try{for(const file of files)await fetch(`${base}/assets/upload`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"DETAIL",uploadKey:crypto.randomUUID(),...await fileToBase64Payload(file)})}).then(readApiResponse);await refresh();}
@@ -163,6 +182,10 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
   const hasRequestToRetry = pendingRequests.some(([key,r])=>r.state!=="unsubmitted" && !canRecover(key,r));
   const recoveredPages = Object.values(cp.directions).filter(p=>p.planningSource==="strategy").map(p=>p.index+1);
   return <section aria-label="详情页生成工作区" className="flow-page">
+    {batchId && <nav aria-label="批次导航" className="flex items-center gap-3 text-sm">
+      <a href={`/?batch=${encodeURIComponent(batchId)}`} className="underline">返回批量待办</a>
+      <Button size="sm" variant="outline" disabled={busy} onClick={nextBatchItem}>处理下一个</Button>
+    </nav>}
     <FlowSteps step={step} current={current} projectId={project.id}/>
     <header className="flow-heading"><div className="flex flex-wrap items-baseline gap-3"><h1>{titles[step]}</h1><p>{step==="results"?`已保存 ${generated} / ${cp.images.length} 张`:project.name}</p></div>
       {step==="results" && !future && <div className="flex flex-wrap gap-2">{generated>0 && <a aria-label="下载已生成图片 ZIP" className={buttonVariants({variant:"outline"})} href={`${base}/export/images`}>分图 ZIP（{generated}）</a>}
@@ -192,7 +215,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
         {running && cp.productIdentity?.approvedAt && !cp.promptReview && <FlowPlaceholder label="正在整理逐页画面和文案"/>}
         {cp.promptReview && recoveredPages.length>0 && <p className="text-sm text-muted-foreground">第 {recoveredPages.join("、")} 页已根据保存的策划补齐，可在提示词中核对。</p>}
         {legacyGate && <V5WorkflowPanel key={`${cp.revision}:${legacyGate}`} step={legacyGate} checkpoint={cp} status={run.status} sections={project.sections} busy={busy} onSubmit={submit}/>}
-        {cp.promptReview && (run.status==="WAITING_PROMPTS"?<PromptReviewPanel key={run.id} review={cp.promptReview} localText={cp.renderMode!=="image-model"} stylePreview={cp.renderMode==="image-model"} busy={busy} onSubmit={submit}/>:<section className="space-y-3"><h2 className="text-lg font-semibold">完整头图与详情页提示词</h2>{cp.promptReview.pages.map(p=><details key={p.sectionId} className="rounded-xl border p-4"><summary>{p.kind==="HERO"?"头图":"详情"} · {p.title}</summary><pre className="mt-3 whitespace-pre-wrap font-sans text-sm">{p.prompt}</pre></details>)}</section>)}
+        {cp.promptReview && (run.status==="WAITING_PROMPTS"?<PromptReviewPanel key={run.id} review={cp.promptReview} checkpoint={cp} localText={cp.renderMode!=="image-model"} stylePreview={cp.renderMode==="image-model"} busy={busy} onSubmit={submit}/>:<section className="space-y-3"><h2 className="text-lg font-semibold">完整头图与详情页提示词</h2>{cp.promptReview.pages.map(p=><details key={p.sectionId} className="rounded-xl border p-4"><summary>{p.kind==="HERO"?"头图":"详情"} · {p.title}</summary><pre className="mt-3 whitespace-pre-wrap font-sans text-sm">{p.prompt}</pre></details>)}</section>)}
         {cp.strategy && !legacyGate && <details><summary>高级：页面结构、行业风格与86套经验依据</summary><V5WorkflowPanel key={`${cp.revision}:strategy`} step="strategy" collapsed checkpoint={cp} status={run.status} sections={project.sections} busy={busy} onSubmit={submit}/></details>}
         {cp.renderMode!=="image-model" && run.status==="WAITING_PROMPTS" && <details><summary>高级：历史任务文字与排版</summary><V5WorkflowPanel key={`${cp.revision}:legacy-layout`} step="samples" hideSamples collapsed checkpoint={cp} status={run.status} sections={project.sections} busy={busy} onSubmit={submit}/></details>}
       </>}

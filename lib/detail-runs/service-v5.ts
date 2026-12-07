@@ -156,10 +156,17 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     }
     cp.revision++;
   } else if (action === "save-prompts" || action === "confirm-prompts") {
-    const data = promptReviewSubmission.parse(raw), review = cp.promptReview;
+    const data = promptReviewSubmission.extend({ sampleSectionId: z.string().min(1).optional() }).parse(raw), review = cp.promptReview;
     if (run.status !== "WAITING_PROMPTS" || !review || review.approvedAt || data.revision !== review.revision) throw new PromptReviewConflict("提示词版本已变化");
     if(cp.productIdentity && (!cp.productIdentity.approvedAt || (cp.interactionMode!=="simple" && (!cp.stageApprovals?.strategy || !cp.stageApprovals.design))))throw new PromptReviewConflict("请按顺序确认角色卡、整套策划和逐页设计");
     if (data.pages.length !== review.pages.length || data.pages.some((p,i)=>p.sectionId!==review.pages[i].sectionId)) throw new Error("必须保存完整页面且顺序不变");
+    if (data.sampleSectionId !== undefined) {
+      const sample = cp.images.find(image => image.sectionId === data.sampleSectionId);
+      const kind = review.pages.some(page => page.kind === "DETAIL") ? "DETAIL" : "HERO";
+      if (cp.renderMode !== "image-model" || !sample || cp.strategy?.pages[sample.index]?.kind !== kind || !review.pages.some(page => page.sectionId === sample.sectionId && page.kind === kind)) throw new Error("请选择本套作品中可用于校样的页面");
+      cp.samples.indexes = [sample.index];
+      review.sampleSectionId = sample.sectionId;
+    }
     review.pages = review.pages.map((p,i)=>({ ...p, prompt: data.pages[i].prompt })); review.revision++;
     if (action === "confirm-prompts") for (const page of cp.strategy!.pages) {
       const errors = pageContentIssues(cp.directions[page.index], cp.brief!, cp.pageContentRequirements?.[page.index]);

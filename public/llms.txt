@@ -1,5 +1,7 @@
 # MxPage
 
+- Image-model prompts use the requested content language. The storyboard overview flags similar neighboring plans. Prompt review can save one chosen detail proof (hero for hero-only jobs). Batch review groups waiting products by action and supports opening the next item.
+
 - V5 image-model tasks adjust product and copy placement when adjacent detail-page posters use the same layout. Resuming a task blocked by this check reuses the saved strategy and proceeds to direction and prompt review.
 
 - In the single-product workflow missing specifications may be left blank. New narrative plans assign distinct photographic roles to gallery and detail pages and use short shopper-facing copy.

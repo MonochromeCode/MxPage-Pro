@@ -9,7 +9,7 @@ import { editorialRules, editorialFrameInstruction, editorialIdentityObservation
 export const MODEL_TEMPLATE_VERSION="commerce-image-layout-v5.4.1";
 export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.includes("本地文字块")).join("\n")+`
 商品事实不得凭空编造。只使用原图、上传资料及用户确认的信息；看不见的结构、未提供的数字、功效、材质、认证和配件保持未知。场景设计只表达真实可支持的用途，不证明性能。不把推导视图当实物证据。
-图像模型直接完成摄影、图解和中文文字的整体设计。只约定清晰的标题、解释、标签和必要限定层级，不指定固定字号、文字坐标、字框尺寸或后期覆盖模板。源模板中的本地排版指令不适用于本任务。
+图像模型直接完成摄影、图解和目标语言文字的整体设计。只约定清晰的标题、解释、标签和必要限定层级，不指定固定字号、文字坐标、字框尺寸或后期覆盖模板。源模板中的本地排版指令不适用于本任务。
 内容丰富度按页面职责决定：信息页用主画面、解释句与具体的局部、过程或关系模块，最多六个；步骤页保留全部有来源的动作与条件。不能靠少字、重复外观和装饰凑页面。研究ID和缺资料的内部说明不进入消费者画面。`;
 
 export const modelBriefPrompt=`${modelDesignRules}
@@ -106,7 +106,7 @@ export function compileModelPrompt(brief:ProductBrief,strategy:CreativeStrategy,
   if(issues.length)throw new PageContentError(issues);
   const page=strategy.pages[direction.index],v=strategy.visualSystem;
   if(!page || !direction.copyBlocks?.length)throw new Error("缺少本页完整图文方案");
-  return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部中文文案由图像模型一体完成。
+  return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部已确认文案由图像模型一体完成。
 ${identityReferenceInstruction(identity?.sourceAssetIds?.length || 1,identity)}
 商品身份：${brief.identity}。外观锁定：${brief.visualConstraints.join("；")}。
 已确认事实及使用范围：${brief.facts.map(f=>`${f.label}：${f.value}`).join("；")}。不得扩写成新的产品承诺。

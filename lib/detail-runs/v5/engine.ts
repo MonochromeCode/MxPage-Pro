@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { contentLanguageNamesForPrompt, normalizeContentLanguage } from "@/lib/utils/content-language";
 import sharp from "sharp";
 import { prisma } from "@/lib/db/prisma";
 import { textSettings } from "@/lib/ai/text-protocol";
@@ -110,7 +111,13 @@ export async function executeV5(runId: string) {
     const retailVersion = cp.libraryVersions?.retailComposition;
     const shots = narrative && (retailVersion === 2 || retailVersion === 3)
       ? retailShotGuides(input.heroCount, input.detailCount, retailVersion) : undefined;
-    const compile:typeof compileNarrativeModelPrompt = shots ? (b,s,d,r,i)=>compileNarrativeModelPrompt(b,s,d,r,i,shots[d.index] || "") : narrative?compileNarrativeModelPrompt:editorial?compileEditorialModelPrompt:brandVoice?compileBrandModelPrompt:modelRendered?compileModelPrompt:compilePrompt;
+    const compilePage:typeof compileNarrativeModelPrompt = shots ? (b,s,d,r,i)=>compileNarrativeModelPrompt(b,s,d,r,i,shots[d.index] || "") : narrative?compileNarrativeModelPrompt:editorial?compileEditorialModelPrompt:brandVoice?compileBrandModelPrompt:modelRendered?compileModelPrompt:compilePrompt;
+    const language = normalizeContentLanguage(input.language);
+    const languageRule = `图片文案语言为 ${contentLanguageNamesForPrompt[language]}（${language}）。标题、正文与标签均使用目标语言，保留原品牌、型号、数字和单位。`;
+    const compile: typeof compilePage = (...args) => {
+      const prompt = compilePage(...args);
+      return modelRendered ? `${prompt}\n${languageRule} 按确认文案原文绘制。` : prompt;
+    };
     const designPrompt=narrative?narrativeDirectionPrompt:editorial?editorialDirectionPrompt:brandVoice?brandDirectionPrompt:modelRendered?modelDirectionPrompt:directionPrompt;
     const preflight=async(d:PageDirection,kind:"HERO"|"DETAIL")=>{if(!modelRendered)await preflightLayout(d,kind);};
     let productImages: Promise<string[]> | undefined, styleImages: Promise<string[]> | undefined;
@@ -128,6 +135,7 @@ export async function executeV5(runId: string) {
       const context = await provider();
       const planningStyles=modernVisuals && operation!=="v5_brief" ? await styles() : [];
       const card=cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? [await assetImage(cp.productIdentity.assetId,projectId)] : [];
+      if (modelRendered && ["v5_strategy", "v5_direction", "v5_sample_feedback"].includes(operation)) system += `\n${languageRule}`;
       const retail = narrative && cp.libraryVersions?.retailComposition && ["v5_strategy","v5_direction","v5_sample_feedback"].includes(operation);
       if (modelRendered && operation === "v5_strategy") system += "\n相邻详情页都需要使用产品海报时，为它们选择不同的 layout，并在 mainVisual 中落实不同的主体与文案位置。";
       if (retail && shots) system += `\n以下是按 index 分配的拍摄任务。先按每页独有的照片选模块并写标题，用户明确指定的镜头、商品证据和必要条件优先。重复使用同一颜色或形容词不能成为新增信息。\n${JSON.stringify(shots)}`;

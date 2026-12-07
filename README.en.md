@@ -14,6 +14,8 @@ Review planned shots side by side, see similar adjacent compositions, and select
 
 Review and adopt AI suggestions one at a time, with the current and suggested values shown side by side when they conflict. Edit on-image copy directly in the storyboard. Zoom into the style proof alongside an original product photo, check the intended copy, and see how many images approval will generate.
 
+Product recognition checks model numbers, values and units against source photos. Product facts use concise wording, with sources shown separately for supplemental suggestions. Unclear specifications stay open for review.
+
 When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.
 
 <details>

@@ -29,6 +29,7 @@ import { identityCardPrompt, identityReferenceInstruction, needsThreeViewCard, n
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialPlanningContext, editorialRequirements, editorialPlanIssues, editorialRules, previousDirectionContext, editorialStyleInstruction, editorialBatchPages, editorialIdentityObservationRules } from "./editorial";
 import { editorialBriefPrompt, editorialStrategyPrompt, editorialDirectionPrompt, compileEditorialModelPrompt, narrativeStrategyPrompt, narrativeDirectionPrompt, compileNarrativeModelPrompt } from "./model-prompts";
 import { retailCompositionRules, retailShotGuides } from "./model-prompts";
+import { conciseProductObservation, productObservationRules } from "../product-observations";
 
 export const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 export const v5Workers = (globalThis as typeof globalThis & { detailV5Workers?: Set<string> }).detailV5Workers ??= new Set();
@@ -38,10 +39,13 @@ export function launchV5(runId: string, credentials: RequestProviderCredentials)
   v5Workers.add(runId);
   void runWithProviderCredentials(credentials, () => executeV5(runId)).catch(error => console.error("V5 worker stopped", error instanceof Error ? error.name : "Unknown")).finally(() => v5Workers.delete(runId));
 }
-async function assetImage(id: string, projectId: string) {
+async function assetImage(id: string, projectId: string, maxSide = 1600) {
   const asset = await prisma.productAsset.findFirstOrThrow({ where: { id, projectId } });
-  const data = await sharp(await readStorageFile(asset.filePath)).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  const data = await sharp(await readStorageFile(asset.filePath)).rotate().resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true }).png().toBuffer();
   return `data:image/png;base64,${data.toString("base64")}`;
+}
+function conciseFact<Fact extends { label: string; value: string }>(fact: Fact): Fact {
+  return { ...fact, label: conciseProductObservation(fact.label), value: conciseProductObservation(fact.value) };
 }
 export async function executeV5(runId: string) {
   const lease = await claimRunLease(runId);
@@ -133,29 +137,36 @@ export async function executeV5(runId: string) {
       : await provider();
     const text = async <T extends z.ZodType>(schema: T, system: string, data: unknown, id: string, operation: string, normalizeResponse?:(raw:unknown)=>unknown) => {
       const context = await provider();
-      const planningStyles=modernVisuals && operation!=="v5_brief" ? await styles() : [];
-      const card=cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? [await assetImage(cp.productIdentity.assetId,projectId)] : [];
+      const recognizing = operation === "v5_brief" || operation === "v5_supplement";
+      const planningStyles = modernVisuals && !recognizing ? await styles() : [];
+      const card = !recognizing && cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? [await assetImage(cp.productIdentity.assetId, projectId)] : [];
+      const sourceImages = recognizing ? await Promise.all(references.product.map(asset => assetImage(asset.id, projectId, 2048))) : await products();
       if (modelRendered && ["v5_strategy", "v5_direction", "v5_sample_feedback"].includes(operation)) system += `\n${languageRule}`;
       const retail = narrative && cp.libraryVersions?.retailComposition && ["v5_strategy","v5_direction","v5_sample_feedback"].includes(operation);
       if (modelRendered && operation === "v5_strategy") system += "\n相邻详情页都需要使用产品海报时，为它们选择不同的 layout，并在 mainVisual 中落实不同的主体与文案位置。";
       if (retail && shots) system += `\n以下是按 index 分配的拍摄任务。先按每页独有的照片选模块并写标题，用户明确指定的镜头、商品证据和必要条件优先。重复使用同一颜色或形容词不能成为新增信息。\n${JSON.stringify(shots)}`;
-      return invokeStructured({ ...textSettings(input.providerSnapshot), apiKey: context.apiKey, baseUrl: context.provider.baseUrl, model: input.planningModelId, schema, normalizeResponse, system: `${system}\n${retail ? retailCompositionRules : ""}\n${identityReferenceInstruction(references.product.length,cp.productIdentity)}\n${planningStyles.length?"尾部设计参考只能提供构图、光线和色彩，不能迁移产品事实。":""}`, input: JSON.stringify(data), images: [...await products(),...card,...planningStyles], timeoutMs: 180000, maxAttempts: 1, requestId: id, monitor: { projectId, runId, operation } });
+      return invokeStructured({ ...textSettings(input.providerSnapshot), apiKey: context.apiKey, baseUrl: context.provider.baseUrl, model: input.planningModelId, schema, normalizeResponse, system: `${system}\n${retail ? retailCompositionRules : ""}\n${identityReferenceInstruction(references.product.length,recognizing?undefined:cp.productIdentity)}\n${planningStyles.length?"尾部设计参考只能提供构图、光线和色彩，不能迁移产品事实。":""}`, input: JSON.stringify(data), images: [...sourceImages,...card,...planningStyles], timeoutMs: 180000, maxAttempts: 1, requestId: id, monitor: { projectId, runId, operation } });
     };
     if (!cp.brief) {
       await persist("BRIEF");
-      await request("BRIEF", id => text(cp.productIdentity ? briefSchema.required({sourceViews:true}) : briefSchema.omit({sourceViews:true}), editorial?editorialBriefPrompt:brandVoice?brandBriefPrompt:modelRendered?modelBriefPrompt:briefPrompt, { name: project.name, description: project.description, instruction: input.instruction, language: input.language, recognized: snapshot?.creationBrief, sourceIds: references.product.map(a=>a.id), counts: { hero: input.heroCount, detail: input.detailCount } }, id, "v5_brief"), value => { cp.brief = value; });
-      cp.brief!.category = resolveCategory(snapshot?.category, cp.brief!.category || snapshot?.creationBrief?.category, project.name);
       const validSources = new Set(["description", ...references.product.map(a=>a.id)]);
-      cp.brief!.facts = cp.brief!.facts.filter(f => validSources.has(f.sourceId));
-      await persist();
+      await request("BRIEF", id => text(cp.productIdentity ? briefSchema.required({sourceViews:true}) : briefSchema.omit({sourceViews:true}), editorial?editorialBriefPrompt:brandVoice?brandBriefPrompt:modelRendered?modelBriefPrompt:briefPrompt, { name: project.name, description: project.description, instruction: input.instruction, language: input.language, recognized: snapshot?.creationBrief, sourceIds: references.product.map(a=>a.id), counts: { hero: input.heroCount, detail: input.detailCount } }, id, "v5_brief"), value => {
+        cp.brief = {
+          ...value,
+          identity: conciseProductObservation(value.identity) || value.identity,
+          category: resolveCategory(snapshot?.category, value.category || snapshot?.creationBrief?.category, project.name),
+          facts: value.facts.filter(fact => validSources.has(fact.sourceId)).map(conciseFact),
+        };
+      });
     }
     if (!cp.inputConfirmed) {
       if(cp.supplemental && !cp.supplemental.result){
         await persist("SUPPLEMENT");
         const allowed=new Set(["description",...references.product.map(a=>a.id)]);
-        await request(`SUPPLEMENT:${cp.supplemental.revision}`,id=>text(z.object({facts:z.array(factSchema).max(30),answers:z.array(z.object({id:z.string(),answer:z.string(),sourceIds:z.array(z.string()),evidence:z.string()})).max(8)}),`${modelBriefPrompt}\n现在只整理补充建议。根据原图、资料图片与description回答missingFields，并提取有直接依据的事实。来源不可见或没有确切数据时回答“未知，按现有资料设计”，sourceIds为空，不能猜参数或编步骤。每条建议给出sourceIds及可核对的evidence。facts仅包含有直接来源的补充项，id不能与已有事实冲突。所有结果是待用户核对的建议，不自行确认。`,{brief:cp.brief,description:project.description,supplementSourceIds:[...allowed]},id,"v5_supplement"),value=>{
+        await request(`SUPPLEMENT:${cp.supplemental.revision}`,id=>text(z.object({facts:z.array(factSchema).max(30),answers:z.array(z.object({id:z.string(),answer:z.string(),sourceIds:z.array(z.string()),evidence:z.string()})).max(8)}),`${productObservationRules}\n只返回补充建议 facts 和 answers。supplementSourceIds 中除 description 外的 ID 按顺序对应图片。根据这些图片和 description 回答 missingFields；遇到看不清或互相冲突的资料时回答“未知，按现有资料设计”，sourceIds 为空，evidence 简述原因。facts 只收录有直接来源的补充项，id 不与已有事实冲突。label 只写字段名，value 和 answer 只写事实。每条回答把出处和可核对的原文放在 sourceIds 和 evidence 中。所有建议由用户核对采用。`,{brief:cp.brief,description:project.description,supplementSourceIds:[...allowed]},id,"v5_supplement"),value=>{
           if(value.facts.some(f=>!allowed.has(f.sourceId)) || value.answers.some(a=>a.sourceIds.some(id=>!allowed.has(id))))throw new Error("补充建议引用了不存在的资料");
-          value.answers=value.answers.filter(a=>cp.brief!.missingFields.some(f=>f.id===a.id)).map(a=>a.sourceIds.length?a:{...a,answer:"未知，按现有资料设计",evidence:"现有资料没有可引用依据，不补造参数或使用步骤"});
+          value.facts = value.facts.map(conciseFact);
+          value.answers=value.answers.filter(a=>cp.brief!.missingFields.some(f=>f.id===a.id)).map(a=>a.sourceIds.length?{...a,answer:conciseProductObservation(a.answer)}:{...a,answer:"未知，按现有资料设计",evidence:a.evidence.trim() || "现有资料没有可引用依据"});
           cp.supplemental!.result=value;
         });
       }

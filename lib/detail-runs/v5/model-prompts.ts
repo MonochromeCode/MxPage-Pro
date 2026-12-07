@@ -6,6 +6,7 @@ import { pageContentIssues, PageContentError, type PageContentRequirement } from
 import { imageCopyRelations, imageCopySection } from "./image-prompt-copy";
 import { productIntroductionRules } from "./brand-voice";
 import { editorialRules, editorialFrameInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "./editorial";
+import { productObservationRules } from "../product-observations";
 
 export const MODEL_TEMPLATE_VERSION="commerce-image-layout-v5.4.1";
 export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.includes("本地文字块")).join("\n")+`
@@ -13,8 +14,8 @@ export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.inc
 图像模型直接完成摄影、图解和目标语言文字的整体设计。只约定清晰的标题、解释、标签和必要限定层级，不指定固定字号、文字坐标、字框尺寸或后期覆盖模板。源模板中的本地排版指令不适用于本任务。
 内容丰富度按页面职责决定：信息页用主画面、解释句与具体的局部、过程或关系模块，最多六个；步骤页保留全部有来源的动作与条件。不能靠少字、重复外观和装饰凑页面。研究ID和缺资料的内部说明不进入消费者画面。`;
 
-export const modelBriefPrompt=`${modelDesignRules}
-识别当前商品，返回ProductBrief。facts的sourceId只能引用给定商品assetId或description。记录商品轮廓、颜色、控件数量和位置、标识；看不见的不猜。
+export const modelBriefPrompt=`${productObservationRules}
+识别当前商品，返回ProductBrief。按 sourceIds 的顺序对应实际图片。facts 的 label 只写字段名，value 只写完整事实，sourceId 引用真实支持该事实的商品 assetId 或 description。初步识别仅供参考，回到原图或用户说明复核。记录商品轮廓、颜色、控件数量和位置、标识；看不见的不猜。
 sourceViews逐张列出实际视角front/side/back/top/perspective/detail/unknown。同角度重复图不算多视图，局部和包装不冒充整机侧背面。missingFields最多八项，只问影响本套内容的缺口，已明确未知的不反复询问。`;
 
 export const modelStrategyPrompt=`${modelDesignRules}

@@ -58,7 +58,7 @@ before(async()=>{
    referenceCalls.push({kind:data.sourceIds?"brief":data.slots?"strategy":data.supplementSourceIds?"supplement":data.feedback?"feedback":"direction",count:body.messages[1].content.filter((p:{type:string})=>p.type==="image_url").length});
    assert.doesNotMatch(system,/你是.*质检|整套页面检查模型|单图检查模型/);
    if(data.sourceIds){calls.push("brief");return completion({...brief,missingFields:[],sourceViews:data.sourceIds.map((assetId:string,i:number)=>({assetId,views:multipleViews && i>0?["side"]:["front"]}))});}
-   if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"外观补充",value:"白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""}))});}
+   if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"图片底部标注：外观补充",value:"从图中可见白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""}))});}
    if(data.slots){calls.push("strategy");const planned=strategy(data.slots.filter((p:any)=>p.kind==="HERO").length,data.slots.filter((p:any)=>p.kind==="DETAIL").length);return completion(data.moduleLibrary?withEditorial(planned):planned);}
    assert.ok(data.pageIndexes.length<=4);assert.ok(data.strategy.visualSystem);assert.ok(data.pageRequirements);calls.push(data.feedback?"feedback":"direction");const pages=data.pageIndexes.map((index:number)=>{
      const page=direction(index);page.textBlocks=page.textBlocks.map(b=>({...b,fontWeight:b.role==="headline"?"bold":"normal",verticalAlign:"top",padding:0,radius:0}));
@@ -235,6 +235,9 @@ test("AI supplementation stays a draft and needs explicit adoption and productio
  await control(run,"suggestions",{revision:cp.revision,confirmationId:randomUUID(),authorizePlanning:true});run=await settle(run.id);cp=cpOf(run);
  assert.equal(run.status,"WAITING_INPUT");assert.deepEqual(cp.brief!.facts,original);assert.ok(cp.supplemental!.result!.facts.length);assert.equal(cp.inputConfirmed,undefined);assert.equal(calls.filter(c=>c==="identity").length,0);
  assert.equal(cp.supplemental!.result!.answers[0].answer,"未知，按现有资料设计");
+ assert.equal(cp.supplemental!.result!.facts[0].label,"外观补充");
+ assert.equal(cp.supplemental!.result!.facts[0].value,"白色机身");
+ assert.ok(cp.supplemental!.assetIds.includes(cp.supplemental!.result!.facts[0].sourceId));
  await control(run,"answers",{revision:cp.revision,confirmationId:randomUUID(),brief:cp.brief,answers:[{id:"capacity",answer:"  "}],authorizeProduction:true});
  run=await settle(run.id);cp=cpOf(run);
  assert.equal(run.status,"WAITING_IDENTITY");

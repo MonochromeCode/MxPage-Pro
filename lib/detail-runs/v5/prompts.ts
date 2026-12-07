@@ -3,6 +3,7 @@ import { commerceCopywritingRules } from "@/lib/ai/prompts/ecommerce-system";
 import { PageContentError, pageContentIssues, pageContentRules, pageCopy, type PageContentRequirement } from "./page-content";
 import { experienceRules } from "./experience";
 import { identityReferenceInstruction, type ProductIdentity } from "./product-identity";
+import { productObservationRules } from "../product-observations";
 
 // Reuse the established writing method without importing candle demonstration facts.
 const copyMethod = commerceCopywritingRules.split("完整改写示范")[0];
@@ -20,7 +21,7 @@ export const designRules = `你是电商整套视觉总监。先形成购买主�
 所有新增文字最终由本地排版，图像模型只做无新增文字底图。原包装印字保留。研究 ID、页码策略和系统提示不要变成消费画面。
 基准示范的重点是内容组织：加热页有主原理图、三个过程解释与局部图；操作页有连续动作、步骤号和必要条件。只迁移这种组织方式，不能把未知加热或操作画成当前产品事实。
 ${experienceRules}`;
-export const briefPrompt = `${designRules}
+export const briefPrompt = `${productObservationRules}
 sourceViews逐个对应输入商品assetId，列出实际可见角度(front/side/back/top/perspective/detail/unknown)。多张相同角度不能当成多个视图，包装、局部和风格图不能当成整机侧背视图。重点记录按钮数量与位置、屏幕、盖柄、接口、标识等不可变特征；看不见则记未知，不凭常识补齐。
 识别商品身份与图片可见范围，汇总 facts 并为每项提供唯一 id 和来源 sourceId（仅用已给出的素材 ID 或 description）。图片不能证明不可见材质、容量、功效、续航或内部结构。区分可见事实、使用条件与缺失资料。missingFields 一次最多八项，只询问本套真正影响内容的资料；不要问可从图看出的颜色。描述已经明确某项未知或暂不提供时，不再重复追问，把对应缺口记录在 forbiddenClaims 中并采用替代设计。返回 ProductBrief JSON。`;
 export const strategyPrompt = `${designRules}\n${copyMethod}

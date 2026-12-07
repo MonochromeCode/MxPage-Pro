@@ -12,6 +12,7 @@ import { categoryProfiles, categorySchema } from "./merchandising";
 import { isStyleReference } from "@/lib/utils/asset-purpose";
 import { BriefPreparationError } from "./brief-recovery";
 import { requestErrorMessage } from "@/lib/utils/request-error";
+import { conciseProductObservation, productObservationRules } from "./product-observations";
 
 export const briefSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(2000), visualDirection: z.string().max(1200), uncertainties: z.array(z.string().max(300)).max(5) });
 const observationsSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(2000), category: categorySchema, uncertainties: z.array(z.string().max(300)).max(5) });
@@ -22,6 +23,11 @@ type BriefOptions = { force?: boolean; resume?: boolean; initialOnly?: boolean; 
 type BriefRequest = { sourceHash: string; requestId: string; stage: "识别" | "复核"; state: "running" | "completed" | "uncertain"; startedAt: number };
 const draftSchema = z.object({ sourceHash: z.string(), modelId: z.string(), observations: observationsSchema, analyzedAt: z.string() });
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+
+function conciseObservations<T extends z.infer<typeof observationsSchema>>(observations: T): T {
+  const name = conciseProductObservation(observations.name);
+  return { ...observations, name: name.length >= 2 ? name : observations.name, description: conciseProductObservation(observations.description) };
+}
 
 async function saveBriefSnapshot(projectId: string, patch: Record<string, unknown>, owner?: BriefRequest) {
   await prisma.$transaction(async tx => {
@@ -85,8 +91,8 @@ async function analyze(projectId: string, { force = false, initialOnly = false, 
   const parsedDraft = draftSchema.safeParse(snapshot.creationBriefDraft);
   let draft = !force && parsedDraft.success && parsedDraft.data.sourceHash === sourceHash ? parsedDraft.data : undefined;
   if (!draft) {
-    await requestOnce("识别", requestId => invokeStructured({ ...provider, apiKey, baseUrl: provider.baseUrl, model: modelId, schema: observationsSchema, system: "你是商品识别模型。只返回 JSON。只记录图片和用户描述支持的商品事实、品类和不确定字段，不推断隐藏规格、性能或材质。", input: JSON.stringify({ description: project.description, assetIds: assets.map(asset => asset.id) }), images, timeoutMs: 60000, maxAttempts: 1, requestId, monitor: { projectId, operation: "v4_product_prepare" } }), observations => {
-      draft = { sourceHash, modelId, observations, analyzedAt: new Date().toISOString() };
+    await requestOnce("识别", requestId => invokeStructured({ ...provider, apiKey, baseUrl: provider.baseUrl, model: modelId, schema: observationsSchema, system: `你是商品识别模型。只返回 JSON。只记录图片和用户描述支持的商品事实、品类和不确定字段，不推断隐藏规格、性能或材质。\n${productObservationRules}`, input: JSON.stringify({ description: project.description, assetIds: assets.slice(0, 8).map(asset => asset.id) }), images, timeoutMs: 60000, maxAttempts: 1, requestId, monitor: { projectId, operation: "v4_product_prepare" } }), observations => {
+      draft = { sourceHash, modelId, observations: conciseObservations(observations), analyzedAt: new Date().toISOString() };
       return { creationBriefDraft: draft };
     });
   }
@@ -97,11 +103,11 @@ async function analyze(projectId: string, { force = false, initialOnly = false, 
     await saveBriefSnapshot(projectId, { creationBrief: result, creationBriefSourceHash: sourceHash }); return result;
   }
   function finalize(reviewed: z.infer<typeof reviewSchema>) {
-    const { corrections, ...finalBrief } = reviewed;
+    const { corrections, ...finalBrief } = conciseObservations(reviewed);
     const recommendedVisualDirection = categoryProfiles[finalBrief.category].art;
     const result = { ...finalBrief, version: 2 as const, visualDirection: recommendedVisualDirection, recommendedVisualDirection, recognition: { modelId: modelId!, imageCount: images.length, detail: "high" as const, analyzedAt: new Date().toISOString(), reviewed: true, detailViewCount: 0, corrections } };
     return result;
   }
-  const reviewed = await requestOnce("复核", requestId => invokeStructured({ ...provider, apiKey, baseUrl: provider.baseUrl, model: modelId, schema: reviewSchema, system: "你是商品事实复核模型。只返回 JSON。对照原图复核商品名称、品类、文字、数字和单位；无法确认的内容放入 uncertainties，不要写广告文案。", input: JSON.stringify({ draft: observations, description: project.description, assetIds: assets.map(asset => asset.id) }), images, timeoutMs: 60000, maxAttempts: 1, requestId, monitor: { projectId, operation: "v4_product_prepare_review" } }), result => ({ creationBrief: finalize(result), creationBriefSourceHash: sourceHash }));
+  const reviewed = await requestOnce("复核", requestId => invokeStructured({ ...provider, apiKey, baseUrl: provider.baseUrl, model: modelId, schema: reviewSchema, system: `你是商品事实复核模型。只返回 JSON。对照原图复核商品名称、品类、文字、数字和单位；无法确认的内容放入 uncertainties，不要写广告文案。\n${productObservationRules}`, input: JSON.stringify({ draft: observations, description: project.description, assetIds: assets.slice(0, 8).map(asset => asset.id) }), images, timeoutMs: 60000, maxAttempts: 1, requestId, monitor: { projectId, operation: "v4_product_prepare_review" } }), result => ({ creationBrief: finalize(result), creationBriefSourceHash: sourceHash }));
   return finalize(reviewed);
 }

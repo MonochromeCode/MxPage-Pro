@@ -67,6 +67,22 @@ test("recognition is idempotent, resume reuses it, changed source invalidates it
   await prepare(id, { initialOnly: true }); assert.equal(calls.length, 3);
 });
 
+test("recognition removes image attribution while keeping specifications and package facts", async () => {
+  const id = await project();
+  respond = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+    ...observed,
+    name: "图片底部标注：AB-12 保温杯",
+    description: "外盒标注净含量约 0.5 L；图片底部标注：型号 AB-12。包装数量 2 件，外盒标识为回收标志。",
+    uncertainties: ["另一个型号的规格无法确认"],
+  }) } }] });
+  const result = await prepare(id, { initialOnly: true });
+  assert.equal(result.name, "AB-12 保温杯");
+  assert.equal(result.description, "净含量约 0.5 L；型号 AB-12。包装数量 2 件，外盒标识为回收标志。");
+  assert.deepEqual(result.uncertainties, ["另一个型号的规格无法确认"]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].messages[1].content[1].image_url.detail, "high");
+});
+
 test("uncertain recognition has one attempt, ordinary resume never resends and explicit retry does once", async () => {
   const id = await project(); respond = async () => new Response("<html>Gateway Timeout</html>", { status: 504 });
   await assert.rejects(prepare(id, { initialOnly: true }), { code: "BRIEF_UNCERTAIN" });

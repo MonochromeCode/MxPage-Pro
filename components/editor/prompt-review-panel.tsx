@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
-import type { V5Checkpoint } from "@/lib/detail-runs/v5/contracts";
+import type { V5FlowCheckpoint } from "@/lib/detail-runs/v5/contracts";
 import type { PromptReview } from "@/lib/detail-runs/prompt-review";
 import { readEditableImageDirection, replaceImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
 
@@ -14,7 +14,7 @@ export function PromptReviewPanel({ review, busy, onSubmit, localText = false, s
   review: PromptReview;
   busy: boolean;
   localText?: boolean;
-  checkpoint?: V5Checkpoint;
+  checkpoint?: Pick<V5FlowCheckpoint, "images" | "samples" | "directions" | "strategy">;
   stylePreview?:boolean;
   onSubmit: (action: "save-prompts" | "confirm-prompts", data: unknown) => Promise<boolean>;
 }) {

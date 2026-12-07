@@ -17,7 +17,8 @@
   "scripts": {
     "test": "node scripts/run-tests.cjs",
     "test:browser": "node tests/browser/regression.cjs",
-    "test:all": "npm test && npm run lint && npm run test:browser",
+    "test:browser:detail": "node tests/browser/regression.cjs --prompt-review-flow",
+    "test:all": "npm test && npm run lint && npm run test:browser && npm run test:browser:detail",
     "test:detail": "tsx --test tests/workflow-v4.test.ts tests/workflow-v4-recovery.test.ts tests/content-review-v4.test.ts tests/image-prompts-v4.test.ts tests/workflow-v5.test.ts tests/workflow-v5-recovery.test.ts tests/product-identity.test.ts tests/model-rendered-pages.test.ts",
     "dev": "node ./scripts/run-next-safe.cjs dev",
     "build": "npm run docs:sync && npm run prisma:generate && node ./scripts/run-next-safe.cjs build",

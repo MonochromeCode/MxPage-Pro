@@ -11,7 +11,8 @@ Linux CI 使用 `npx playwright-core install --with-deps chromium` 安装浏览�
 
 - `npm test`：在临时数据库和素材目录中运行全部单元/服务回归测试，即使本机配置了正式数据路径，也不会使用它们。
 - `npm run test:browser`：运行 `tests/browser/regression.cjs`，自动启动独立 Next 服务、本地图像模拟服务和无界面浏览器。
-- `npm run test:all`：依次运行单元/服务测试、类型检查和浏览器完整回归。
+- `npm run test:browser:detail`：运行五步详情页浏览器回归，从资料核对走到样图批准、整套生成和导出。
+- `npm run test:all`：依次运行单元/服务测试、静态检查和两套浏览器回归。
 
 浏览器测试使用随机端口、独立 SQLite/素材目录、唯一构建缓存及专用临时 tsconfig，不占用 3000 端口、不改主 tsconfig、不覆盖 `.next`。结束后关闭测试子进程并清理本次创建的临时数据，日志、结果和截图留在 `test-output/browser-regression/`。不会读取真实模型 Key 或调用付费模型。
 
@@ -22,5 +23,6 @@ Linux CI 使用 `npx playwright-core install --with-deps chromium` 安装浏览�
 3. 完成停止轮询、切回页面单次同步、作品列表不重复、结果图专用 WebP 缩略图。
 4. 数据管理备份、回收站还原、缺失作品恢复、无效图片拒绝、恢复后原图与结果完整。
 5. 补充信息统一单位校验、旧错误清除、关闭后轮询不重新弹出、逐题答案保留、提交失败保留输入，以及不合格候选的具体原因展示。
+6. 五步详情页资料草稿刷新恢复、局部识别与选区对应、页面可见性同步、确认时作废旧进度请求，以及修改提示词、样图确认与整套下载。
 
 PR 和主分支推送通过 `.github/workflows/regression.yml` 自动执行完整回归；桌面发布测试同样包含浏览器验收。失败时 CI 上传截图和日志。源码已接入 CI，本地测试不等于已在远程 CI 成功运行。

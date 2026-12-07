@@ -23,6 +23,7 @@ type Props = {
 
 const fullImage = { x: 0, y: 0, width: 1, height: 1 };
 const coordinates = { x: "左边距", y: "上边距", width: "宽度", height: "高度" } as const;
+const regionKeys = Object.keys(coordinates) as Array<keyof SourceRegion>;
 
 export function SourceReadingDialog({ photos, initialAssetId, label, reading, canRead, pending, failed, onRead, onAdopt, onClose }: Props) {
   const [assetId, setAssetId] = useState(initialAssetId ?? photos[0]?.id);
@@ -33,7 +34,11 @@ export function SourceReadingDialog({ photos, initialAssetId, label, reading, ca
   const [submitFailed, setSubmitFailed] = useState(false);
   const anchor = useRef<{ x: number; y: number }>();
   const photo = photos.find(item => item.id === assetId);
-  const result = reading?.assetId === assetId ? reading?.result : undefined;
+  const previousReading = reading?.assetId === assetId ? reading : undefined;
+  const matchesReading = Boolean(region && previousReading && regionKeys.every(
+    key => Math.abs(region[key] - previousReading.region[key]) < 1e-9,
+  ));
+  const result = matchesReading ? previousReading?.result : undefined;
   const selection = sourceRegionSchema.safeParse(region);
   function point(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -59,7 +64,13 @@ export function SourceReadingDialog({ photos, initialAssetId, label, reading, ca
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm">原图
-            <select value={assetId} onChange={event => { setAssetId(event.target.value); setWidth(0); setRegion(undefined); }} className="ml-2 rounded border bg-background p-1">
+            <select value={assetId} onChange={event => {
+              const id = event.target.value;
+              setAssetId(id);
+              setWidth(0);
+              setRegion(reading?.assetId === id ? reading.region : undefined);
+              setSubmitFailed(false);
+            }} className="ml-2 rounded border bg-background p-1">
               {photos.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </label>
@@ -73,6 +84,7 @@ export function SourceReadingDialog({ photos, initialAssetId, label, reading, ca
               event.preventDefault();
               anchor.current = point(event);
               setRegion(undefined);
+              setSubmitFailed(false);
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onPointerMove={event => { if (event.isPrimary) drag(event); }}
@@ -89,20 +101,27 @@ export function SourceReadingDialog({ photos, initialAssetId, label, reading, ca
         <details className="text-sm">
           <summary>用数字调整选区</summary>
           <div className="mt-2 flex flex-wrap gap-2">
-            {(Object.keys(coordinates) as Array<keyof SourceRegion>).map(key => <label key={key} className="text-xs">
+            {regionKeys.map(key => <label key={key} className="text-xs">
               {coordinates[key]} %
               <Input type="number" min={0} max={100} step={0.1} className="w-20"
                 value={Number(((region ?? fullImage)[key] * 100).toFixed(1))}
-                onChange={event => setRegion({ ...(region ?? fullImage), [key]: Number(event.target.value) / 100 })}/>
+                onChange={event => {
+                  setRegion({ ...(region ?? fullImage), [key]: Number(event.target.value) / 100 });
+                  setSubmitFailed(false);
+                }}/>
             </label>)}
           </div>
         </details>
         {pending && <p role="status" className="text-sm">正在读取选区…</p>}
         {failed && <p role="alert" className="text-sm text-destructive">识别未完成。关闭原图后，可在核对页面确认是否重试。</p>}
         {submitFailed && <p role="alert" className="text-sm text-destructive">提交没有确认成功。关闭原图可查看详情。</p>}
-        {result && <div className="flex flex-wrap items-center gap-2 text-sm">
+        {previousReading?.result && !matchesReading && <div className="flex flex-wrap items-center gap-2 text-sm">
+          {selection.success && <span role="status">当前选区待识别。</span>}
+          <Button type="button" size="sm" variant="ghost" onClick={() => { setRegion(previousReading.region); setSubmitFailed(false); }}>返回上次识别选区</Button>
+        </div>}
+        {result && previousReading && <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="break-words"><strong>{result.value || "未读到可确认的值"}</strong>{result.evidence && <> · 原文 {result.evidence}</>}</span>
-          {result.value && reading && <Button type="button" size="sm" variant="outline" disabled={!canRead} onClick={() => onAdopt(reading)}>采用局部识别结果</Button>}
+          {result.value && <Button type="button" size="sm" variant="outline" disabled={!canRead} onClick={() => onAdopt(previousReading)}>采用局部识别结果</Button>}
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" disabled={!canRead || !photo || !width || !selection.success}

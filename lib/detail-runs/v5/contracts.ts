@@ -5,6 +5,7 @@ import type { TaskTiming } from "@/lib/tasks/timing";
 import type { RequestTiming } from "../timing";
 import { sourceViewSchema, type ProductIdentity } from "./product-identity";
 import { editorialSchema } from "./editorial";
+import type { SourceConflict, SourceReading } from "./source-review";
 
 export const V5_VERSION = "detail-creative-v5.4";
 export const factSchema = z.object({ id: z.string(), label: z.string(), value: z.string(), sourceId: z.string(), use: z.enum(["appearance", "specification", "operation", "contents", "principle"]) });
@@ -68,6 +69,9 @@ export type V5Checkpoint = {
   interactionMode?:"simple";
   renderMode?:"image-model";
   supplemental?:{revision:number;assetIds:string[];result?:{facts:z.infer<typeof factSchema>[];answers:Array<{id:string;answer:string;sourceIds:string[];evidence:string}>}};
+  sourceConflicts?: SourceConflict[];
+  sourceReading?: SourceReading;
+  pastSourceReadings?: SourceReading[];
   productionAuthorization?:{at:string;confirmationId:string;reviewPrompts:boolean};
   sampleFeedback?:{revision:number;indexes:number[];text:string;result?:PageDirection[];appliedAt?:string};
   stageApprovals?:{strategy?:string;design?:string};

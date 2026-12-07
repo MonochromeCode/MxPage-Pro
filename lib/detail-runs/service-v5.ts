@@ -19,9 +19,10 @@ import { PRODUCT_IDENTITY_VERSION, normalizeSourceViews } from "./v5/product-ide
 import { newWaitingStatuses } from "./v5/flow";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirements, editorialPlanIssues } from "./v5/editorial";
 import { readEditableImageDirection } from "./v5/image-prompt-copy";
+import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegionSchema } from "./v5/source-review";
 
 const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
-export type V5Action = "answers" | "suggestions" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
+export type V5Action = "answers" | "suggestions" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
 const mutation = z.object({ revision: z.number().int().nonnegative(), confirmationId: z.string().uuid() });
 export async function getV5DetailRun(projectId: string, runId?: string) {
   const scope = { projectId, ...(runId ? { id: runId } : {}) };
@@ -88,9 +89,24 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
   if (v5Workers.has(runId) || run.leaseToken) throw new PromptReviewConflict("请求仍在收尾，请稍后刷新");
   let launch = false, status = run.status;
   if (action === "answers") {
-    const data = mutation.extend({ answers: z.array(z.object({ id: z.string(), answer: z.string().max(2000) })).max(8), brief: briefSchema, authorizeProduction:z.boolean().optional(),reviewPrompts:z.boolean().optional() }).parse(raw);
+    const data = mutation.extend({
+      answers: z.array(z.object({ id: z.string(), answer: z.string().max(2000), sourceId: z.string().optional() })).max(8),
+      brief: briefSchema, authorizeProduction: z.boolean().optional(), reviewPrompts: z.boolean().optional(),
+      conflictChoices: z.record(z.string(), z.object({ value: z.string().trim().max(600), sourceId: z.string().optional() })).optional(),
+    }).parse(raw);
     if (run.status !== "WAITING_INPUT" || data.revision !== cp.revision) throw new PromptReviewConflict("资料版本已变化");
-    if (cp.interactionMode!=="simple" && cp.brief?.missingFields.some(f=>!data.answers.some(a=>a.id===f.id && a.answer.trim()))) throw new Error("请逐项填写或明确写“未知，按现有资料设计”");
+    const conflicts = cp.sourceConflicts ?? [];
+    const choices = data.conflictChoices ?? {};
+    const originalBrief = cp.brief;
+    const userSource = `user:${data.confirmationId}`;
+    const readings = [...(cp.pastSourceReadings ?? []), ...(cp.sourceReading ? [cp.sourceReading] : [])];
+    const readValue = (kind: "fact" | "answer", id: string, value: string, sourceId?: string) =>
+      readings.some(reading => reading.field.kind === kind && reading.field.id === id &&
+        reading.assetId === sourceId && reading.result?.value === value);
+    if (conflicts.some(conflict => !choices[sourceConflictKey(conflict)])) throw new Error("请确认每个冲突字段的取值，或选择跳过");
+    if (cp.interactionMode!=="simple" && originalBrief?.missingFields.some(f=>
+      !conflicts.some(conflict => conflict.fieldId === f.id) &&
+      !data.answers.some(a=>a.id===f.id && a.answer.trim()))) throw new Error("请逐项填写或明确写“未知，按现有资料设计”");
     if(cp.interactionMode==="simple"){
       if(!data.authorizeProduction)throw new Error("请确认商品资料并授权制作角色卡及样图");
       cp.productionAuthorization={at:new Date().toISOString(),confirmationId:data.confirmationId,reviewPrompts:true};
@@ -103,10 +119,31 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
       cp.sourceAssets!.product=sources.product.map(a=>a.id);
       cp.brief.sourceViews=normalizeSourceViews(data.brief.sourceViews,cp.sourceAssets!.product);
     }
-    cp.answers = data.answers.filter(a=>a.answer.trim());
-    for (const answer of cp.answers) if (!/^(未知|不清楚|不确定|跳过|按现有)/.test(answer.answer.trim())) {
+    cp.brief.facts = cp.brief.facts.filter(fact => !conflicts.some(conflict => matchesConflictFact(conflict, fact))).map(fact => {
+      const hasSource = [...(originalBrief?.facts ?? []), ...(cp.supplemental?.result?.facts ?? [])].some(candidate =>
+        candidate.label === fact.label && candidate.value === fact.value && candidate.sourceId === fact.sourceId);
+      return hasSource || readValue("fact", fact.id, fact.value, fact.sourceId) ? fact : { ...fact, sourceId: userSource };
+    });
+    const answers = data.answers.filter(answer => answer.answer.trim() && !conflicts.some(conflict => conflict.fieldId === answer.id));
+    cp.answers = answers.map(({ id, answer }) => ({ id, answer }));
+    for (const conflict of conflicts) {
+      const key = sourceConflictKey(conflict);
+      const choice = choices[key];
+      if (!choice.value) continue;
+      const hasSource = conflict.options.some(option => option.value === choice.value && option.sourceId === choice.sourceId) ||
+        readValue("fact", key, choice.value, choice.sourceId) || readings.some(reading =>
+          reading.assetId === choice.sourceId && reading.result?.value === choice.value && (
+            reading.field.kind === "answer" ? conflict.fieldId === reading.field.id : matchesConflictFact(conflict, reading.field)
+          ));
+      cp.brief.facts.push({ id: `source-${key}`, label: conflict.label, value: choice.value, use: conflict.use, sourceId: hasSource ? choice.sourceId! : userSource });
+    }
+    for (const answer of answers) if (!/^(未知|不清楚|不确定|跳过|按现有)/.test(answer.answer.trim())) {
       const label = cp.brief.missingFields.find(f=>f.id===answer.id)?.question || answer.id;
-      cp.brief.facts.push({ id: `answer-${answer.id}`, label, value: answer.answer, sourceId: `user:${data.confirmationId}`, use: /步骤|操作|清洁|维护|使用方式/.test(label) ? "operation" : /配件|包装|赠品|到手/.test(label) ? "contents" : /原理|路径/.test(label) ? "principle" : "specification" });
+      const sourceAllowed = answer.sourceId && (
+        cp.supplemental?.result?.answers.some(item => item.id === answer.id && item.answer.trim() === answer.answer.trim() && item.sourceIds.includes(answer.sourceId!)) ||
+        readValue("answer", answer.id, answer.answer.trim(), answer.sourceId)
+      );
+      cp.brief.facts.push({ id: `answer-${answer.id}`, label, value: answer.answer, sourceId: sourceAllowed ? answer.sourceId! : userSource, use: /步骤|操作|清洁|维护|使用方式/.test(label) ? "operation" : /配件|包装|赠品|到手/.test(label) ? "contents" : /原理|路径/.test(label) ? "principle" : "specification" });
     }
     cp.inputConfirmed = true; cp.revision++; launch = true;
   } else if(action === "suggestions") {
@@ -116,6 +153,25 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     if(sources.product.length>8)throw new Error("商品与资料图片合计最多8张");
     cp.sourceAssets!.product=sources.product.map(a=>a.id);cp.revision++;
     cp.supplemental={revision:cp.revision,assetIds:cp.sourceAssets!.product};launch=true;
+  } else if (action === "read-source") {
+    const data = mutation.extend({ assetId: z.string().min(1), region: sourceRegionSchema, field: sourceFieldSchema, authorizePlanning: z.literal(true) }).parse(raw);
+    if (run.status !== "WAITING_INPUT" || cp.inputConfirmed || !cp.brief || data.revision !== cp.revision) throw new PromptReviewConflict("资料版本已变化");
+    const assets = await prisma.productAsset.findMany({ where: { projectId }, orderBy: [{ isMain: "desc" }, { sortOrder: "asc" }] });
+    if (!workflowReferenceAssets(assets).product.some(asset => asset.id === data.assetId)) throw new Error("请选择本作品的商品资料图");
+    if (data.field.kind === "answer" && !cp.brief.missingFields.some(field => field.id === data.field.id && field.question === data.field.label)) throw new Error("待补充字段已变化");
+    if (cp.sourceReading?.result?.value) (cp.pastSourceReadings ??= []).push(cp.sourceReading);
+    cp.revision++;
+    cp.sourceReading = { revision: cp.revision, assetId: data.assetId, region: data.region, field: data.field };
+    launch = true;
+  } else if (action === "skip-source-read") {
+    const data = mutation.parse(raw);
+    if (!["FAILED", "INTERRUPTED", "CANCELED"].includes(run.status) || cp.inputConfirmed ||
+        data.revision !== cp.revision || cp.sourceReading?.revision !== cp.revision) throw new PromptReviewConflict("局部识别状态已变化");
+    if (!cp.sourceReading.result) cp.sourceReading = undefined;
+    cp.revision++;
+    cp.stage = "核对识别资料与补充建议";
+    cp.lastError = undefined;
+    status = "WAITING_INPUT";
   } else if(action === "generate-identity" || action === "revise-identity") {
     const data=mutation.extend({prompt:z.string().min(1).max(12000),authorizePaid:z.literal(true)}).parse(raw);
     const identity=cp.productIdentity;
@@ -257,7 +313,7 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
   } else throw new Error("V5 使用一次性资料表，不支持逐题建议请求");
   if (confirmationId) { cp.mutations ??= {}; cp.mutations[confirmationId] = hash; }
   if (launch) status = "PENDING";
-  const saved = await prisma.detailRun.updateMany({ where: { id: runId, projectId, updatedAt: run.updatedAt, status: run.status, leaseToken: null }, data: { checkpoint: json(cp), status, error: null, ...(launch ? { leaseUntil: new Date(Date.now()+60000) } : {}) } });
+  const saved = await prisma.detailRun.updateMany({ where: { id: runId, projectId, updatedAt: run.updatedAt, status: run.status, leaseToken: null }, data: { checkpoint: json(cp), status, error: null, ...(action === "skip-source-read" ? { stage: cp.stage } : {}), ...(launch ? { leaseUntil: new Date(Date.now()+60000) } : {}) } });
   if (!saved.count) throw new PromptReviewConflict("任务已被另一窗口更新，请刷新");
   if (launch) launchV5(runId, credentials);
   return getV5DetailRun(projectId, runId);

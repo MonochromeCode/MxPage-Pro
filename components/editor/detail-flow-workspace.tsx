@@ -20,12 +20,13 @@ import type { ListingPreview } from "./taobao-product-preview";
 import { imageDisplayProgress } from "@/lib/tasks/image-progress";
 import { platformLabels } from "@/types/domain";
 import { readImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
+import { workflowReferenceAssets } from "@/lib/utils/asset-purpose";
 
 type FlowRun={input?:{idempotencyKey?:string};id:string;status:string;stage:string;error?:string;draining?:boolean;checkpoint:V5Checkpoint};
-type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listingPreview?:ListingPreview}|null;assets:Array<{id:string;url?:string|null}>;sections:PreviewSection[]};
+type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listingPreview?:ListingPreview}|null;assets:Array<{id:string;type:string;isMain?:boolean;metadata?:unknown;url?:string|null}>;sections:PreviewSection[]};
 type Submit=(action:string,body:unknown)=>Promise<boolean>;
 const titles: Record<FlowStep,string> = { upload:"上传商品素材", product:"核对商品资料", preview:"逐页策划", style:"确认风格样图", results:"生成结果" };
-const stages:Record<string,string>={BRIEF:"正在识别商品与资料",SUPPLEMENT:"正在整理补充建议",IDENTITY:"正在制作产品多视图",STRATEGY:"正在安排整套页面内容",COMPILE:"正在整理每页完整提示词",GENERATE:"正在生成图片",SAVE_IMAGE:"正在保存图片",SAMPLE_FEEDBACK:"正在根据意见修改风格图"};
+const stages:Record<string,string>={BRIEF:"正在识别商品与资料",SUPPLEMENT:"正在整理补充建议",SOURCE_READ:"正在读取框选区域",IDENTITY:"正在制作产品多视图",STRATEGY:"正在安排整套页面内容",COMPILE:"正在整理每页完整提示词",GENERATE:"正在生成图片",SAVE_IMAGE:"正在保存图片",SAMPLE_FEEDBACK:"正在根据意见修改风格图"};
 
 function FlowPlaceholder({label}:{label:string}) {
   return <div className="flow-panel space-y-4" aria-busy="true" aria-label={label}>
@@ -259,11 +260,15 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
   const planning = run.stage === "逐页美术设计" && cp.strategy;
   const activity = run.draining ? "正在保存已返回的结果" : run.status==="PENDING" ? "正在准备下一步" : running ? stages[run.stage] || run.stage : "正在提交";
   const localRepair = cp.renderMode==="image-model" && run.error===legacyBatchMismatch;
-  const pendingRequests = Object.entries(cp.requests).filter(([,r])=>r.state!=="completed" && r.state!=="reconciled" && !(localRepair && r.error===legacyBatchMismatch));
+  const pendingRequests = Object.entries(cp.requests).filter(([key,r])=>r.state!=="completed" && r.state!=="reconciled" &&
+    (!key.startsWith("SOURCE_READ:") || key === `SOURCE_READ:${cp.sourceReading?.revision}`) &&
+    !(localRepair && r.error===legacyBatchMismatch));
   const canRecover = (key:string, r:typeof cp.requests[string])=>/^(GENERATE|IDENTITY):/.test(key) && Boolean(r.resultSource?.url || (r.upstreamTask?.id && r.upstreamTask.status!=="failed"));
   const hasResultToRecover = pendingRequests.some(([key,r])=>canRecover(key,r));
   const hasRequestToRetry = pendingRequests.some(([key,r])=>r.state!=="unsubmitted" && !canRecover(key,r));
   const recoveredPages = Object.values(cp.directions).filter(p=>p.planningSource==="strategy").map(p=>p.index+1);
+  const photos = workflowReferenceAssets([...project.assets].sort((a,b) => Number(Boolean(b.isMain)) - Number(Boolean(a.isMain))))
+    .product.flatMap((asset, index) => asset.url ? [{ id: asset.id, url: asset.url, label: `资料图 ${index + 1}` }] : []);
   return <section aria-label="详情页生成工作区" className="flow-page">
     {batchId && <nav aria-label="批次导航" className="flex items-center gap-3 text-sm">
       <a href={`/?batch=${encodeURIComponent(batchId)}`} className="underline">返回批量待办</a>
@@ -286,12 +291,14 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
       <span role="status" className="text-sm">{localRepair?"已有整套策划，可直接补齐分镜。":run.error || run.stage}</span>
       {hasResultToRecover && <Button variant="outline" onClick={()=>submit("resume",{recoverImagesOnly:true})}>仅恢复已提交图片结果</Button>}
       {hasRequestToRetry && <label className="text-sm"><input type="checkbox" checked={retry} onChange={e=>setRetry(e.target.checked)}/> 明确重试未完成请求，可能收费</label>}
+      {!cp.inputConfirmed && cp.sourceReading?.revision === cp.revision &&
+        <Button variant="outline" onClick={() => submit("skip-source-read", { revision: cp.revision, confirmationId: crypto.randomUUID() })}>返回资料核对</Button>}
       <Button onClick={()=>submit("resume",{retryUncertain:hasRequestToRetry && retry})}>继续当前步骤</Button></section>}
     {future?<p className="rounded-xl border p-6">请先完成<Link className="ml-1 underline" href={flowHref(project.id,current)}>{flowSteps.find(s=>s.id===current)!.label}</Link>。</p>:<>
       {step==="product" && <div className="flow-product-grid">
-        <aside className="flow-panel space-y-3"><h2>商品原图</h2><div className="flex flex-wrap gap-3">{project.assets.filter(a=>cp.sourceAssets?.product.includes(a.id) || !cp.inputConfirmed).map((a,i)=><img key={a.id} src={a.url || undefined} className="max-h-72 min-w-0 rounded-lg border object-contain first:w-full" alt={`资料图片 ${i+1}`}/>)}</div></aside><div className="min-w-0 space-y-4">
+        <aside className="flow-panel space-y-3"><h2>商品原图</h2><div className="flex flex-wrap gap-3">{photos.map(photo=><img key={photo.id} src={photo.url} className="max-h-72 min-w-0 rounded-lg border object-contain first:w-full" alt={photo.label}/>)}</div></aside><div className="min-w-0 space-y-4">
         {run.status==="WAITING_INPUT" && <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4"><label className="text-sm">添加参数、说明书或更多视角图片<input aria-label="上传补充资料图片" className="mt-2 block text-sm" type="file" multiple accept="image/*" disabled={busy} onChange={e=>{void upload(Array.from(e.target.files || []));e.target.value="";}}/></label><Button variant="outline" disabled={busy} onClick={()=>submit("suggestions",{revision:cp.revision,confirmationId:crypto.randomUUID(),authorizePlanning:true})}>AI整理补充建议</Button><p className="w-full text-xs text-muted-foreground">AI只根据已有资料整理，没有依据就保持未知；建议需要你核对采用，不会自动写成事实。</p></section>}
-        {running && !cp.brief ? <FlowPlaceholder label="正在从原图提取商品资料"/> : <V5WorkflowPanel key={`${run.id}:facts:${Boolean(cp.brief)}`} step="facts" checkpoint={cp} status={run.status} sections={project.sections} busy={busy} onSubmit={submit}/>}
+        {running && !cp.brief ? <FlowPlaceholder label="正在从原图提取商品资料"/> : <V5WorkflowPanel key={`${run.id}:facts:${Boolean(cp.brief)}`} step="facts" checkpoint={cp} status={run.status} sections={project.sections} photos={photos} busy={busy || Boolean(run.draining)} onSubmit={submit}/>}
       </div></div>}
       {step==="preview" && <>
         {cp.productIdentity?.approvedAt ? <details className="rounded-xl border p-4"><summary className="cursor-pointer text-sm">商品原图与已确认的多视图</summary><IdentityPanel cp={cp} project={project} status={run.status} busy={busy} onSubmit={submit}/></details> : cp.productIdentity?.mode && <IdentityPanel key={`${cp.revision}:${cp.productIdentity.assetId}`} cp={cp} project={project} status={run.status} busy={busy} onSubmit={submit}/>}

@@ -6,9 +6,12 @@ import { Textarea } from "@/components/ui/textarea";
 import type { PageDirection, V5Checkpoint } from "@/lib/detail-runs/v5/contracts";
 import type { ProductionStage } from "@/lib/detail-runs/v5/flow";
 import { viewNames } from "@/lib/detail-runs/v5/product-identity";
+import { matchesConflictFact, sourceConflictKey, type SourceField, type SourceReading } from "@/lib/detail-runs/v5/source-review";
+import { SourceReadingDialog, type SourcePhoto } from "./source-reading-dialog";
+import type { ReactNode } from "react";
 
 function SupplementSuggestion({ label, value, current, source, evidence, disabled, onAdopt }: {
-  label: string; value: string; current?: string; source: string; evidence?: string;
+  label: string; value: string; current?: string; source: ReactNode; evidence?: string;
   disabled: boolean; onAdopt?: () => void;
 }) {
   const matches = current?.trim() === value.trim();
@@ -30,9 +33,12 @@ function SupplementSuggestion({ label, value, current, source, evidence, disable
   </article>;
 }
 
-export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubmit, step, hideSamples=false, collapsed=false }: { checkpoint: V5Checkpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; hideSamples?:boolean;collapsed?:boolean }) {
+export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos = [], onSubmit, step, hideSamples=false, collapsed=false }: { checkpoint: V5Checkpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; photos?: SourcePhoto[]; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; hideSamples?:boolean;collapsed?:boolean }) {
   const [brief, setBrief] = useState(cp.brief);
   const [answers, setAnswers] = useState<Record<string,string>>({});
+  const [answerSources, setAnswerSources] = useState<Record<string, string | undefined>>({});
+  const [conflictChoices, setConflictChoices] = useState<Record<string, { value: string; sourceId?: string } | undefined>>({});
+  const [sourceTarget, setSourceTarget] = useState<{ field: SourceField; assetId?: string }>();
   const [selected, setSelected] = useState(0);
   const [direction, setDirection] = useState<PageDirection | undefined>(cp.directions[0]);
   const [samplePrompt, setSamplePrompt] = useState("");
@@ -42,36 +48,121 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubm
   const simple=cp.interactionMode==="simple";
   const sourceLabel = (id: string) => {
     const index = (cp.supplemental?.assetIds ?? cp.sourceAssets?.product)?.indexOf(id) ?? -1;
-    return id === "description" ? "商品说明" : index >= 0 ? `资料图 ${index + 1}` : "已上传资料";
+    return id === "description" ? "商品说明" : photos.find(photo => photo.id === id)?.label ??
+      (index >= 0 ? `资料图 ${index + 1}` : "已上传资料");
   };
   const mutate = () => ({ revision: cp.revision, confirmationId: crypto.randomUUID() });
   const editable = !busy && !["PENDING", "RUNNING"].includes(status);
+  const conflicts = cp.sourceConflicts ?? [];
+  const reading = cp.sourceReading;
+  const matchingReading = reading?.field.id === sourceTarget?.field.id && reading?.field.kind === sourceTarget?.field.kind ? reading : undefined;
+  const canReview = editable && status === "WAITING_INPUT";
+  const source = (id: string, field: SourceField) => photos.some(photo => photo.id === id)
+    ? <button type="button" className="underline underline-offset-4" aria-label={`查看${sourceLabel(id)} · ${field.label}`}
+        onClick={() => setSourceTarget({ field, assetId: id })}>{sourceLabel(id)}</button>
+    : sourceLabel(id);
+  const reviseAnswer = (id: string, value: string, sourceId?: string) => {
+    setAnswers(previous => ({ ...previous, [id]: value }));
+    setAnswerSources(previous => ({ ...previous, [id]: sourceId }));
+  };
+  const chooseConflict = (key: string, value: string, sourceId?: string) =>
+    setConflictChoices(previous => ({ ...previous, [key]: { value, sourceId } }));
+  const answerField = (field: { id: string; question: string }): SourceField =>
+    ({ kind: "answer", id: field.id, label: field.question, use: "specification" });
+  const adoptReading = (item: SourceReading) => {
+    if (!item.result?.value) return;
+    const value = item.result.value;
+    const { field, assetId } = item;
+    const conflict = conflicts.find(candidate => sourceConflictKey(candidate) === field.id ||
+      (field.kind === "fact" ? matchesConflictFact(candidate, field) : candidate.fieldId === field.id));
+    if (conflict) chooseConflict(sourceConflictKey(conflict), value, assetId);
+    else if (field.kind === "answer") reviseAnswer(field.id, value, assetId);
+    else setBrief(previous => {
+      if (!previous) return previous;
+      const fact = { id: field.id, label: field.label, value, use: field.use, sourceId: assetId };
+      return { ...previous, facts: previous.facts.some(entry => entry.id === field.id)
+        ? previous.facts.map(entry => entry.id === field.id ? fact : entry) : [...previous.facts, fact] };
+    });
+    setSourceTarget(undefined);
+  };
   const show=(...steps:ProductionStage[])=>!step || steps.includes(step);
   const designDirty=status==="WAITING_DESIGN" && JSON.stringify(direction)!==JSON.stringify(cp.directions[selected]);
   useEffect(()=>{if(!designDirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn);},[designDirty]);
   const choose = (index: number) => { if(designDirty && !window.confirm("本页设计尚未保存，放弃修改并切换页面？"))return;setSelected(index); setDirection(cp.directions[index]); setSamplePrompt(cp.promptReview?.pages[index]?.prompt || ""); setPaid(false); };
   return <section aria-label="整套策划与样图" className="space-y-5 rounded-2xl border bg-card p-5">
     {!step && <><h2 className="font-semibold">整套策划与样图确认</h2><p className="text-sm text-muted-foreground">确认商品资料 → 策划与提示词 → 样图确认 → 完成其余页面。文字可单独修改，不需要重新生成底图。</p></>}
-    {show("facts") && status === "WAITING_INPUT" && brief && <div className="space-y-4">
+    {show("facts") && brief && !cp.inputConfirmed && <div className="space-y-4">
+      {sourceTarget && <SourceReadingDialog photos={photos} initialAssetId={sourceTarget.assetId}
+        label={sourceTarget.field.label} reading={matchingReading} canRead={canReview}
+        pending={Boolean(matchingReading && !matchingReading.result && ["PENDING", "RUNNING"].includes(status))}
+        failed={Boolean(matchingReading && !matchingReading.result && ["FAILED", "PARTIAL", "INTERRUPTED", "CANCELED"].includes(status))}
+        onClose={() => setSourceTarget(undefined)} onAdopt={adoptReading}
+        onRead={(assetId, region) => onSubmit("read-source", { ...mutate(), assetId, region, field: sourceTarget.field, authorizePlanning: true })}/>}
+      {reading?.result && <section className="space-y-2 rounded-lg border p-4 text-sm" aria-label="最近一次局部识别">
+        <h3 className="font-medium">局部识别 · {reading.field.label}</h3>
+        <p>{reading.result.value || "未读到可确认的值"}</p>
+        {reading.result.evidence && <p className="break-words text-muted-foreground">原文 · {reading.result.evidence}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          {source(reading.assetId, reading.field)}
+          {reading.result.value && <Button type="button" size="sm" variant="outline" disabled={!canReview}
+            onClick={() => adoptReading(reading)}>采用局部识别结果</Button>}
+        </div>
+      </section>}
+      {conflicts.length > 0 && <section className="space-y-4 rounded-lg border p-4" aria-label="资料冲突">
+        <h3 className="font-medium">资料里有不同的值</h3>
+        {conflicts.map(conflict => {
+          const key = sourceConflictKey(conflict);
+          const choice = conflictChoices[key];
+          const field = { kind: "fact", id: key, label: conflict.label, use: conflict.use } as const;
+          const editedFact = brief.facts.find(fact => fact.sourceId === "manual" && matchesConflictFact(conflict, fact));
+          const current = (conflict.fieldId ? answers[conflict.fieldId] : undefined) ?? editedFact?.value;
+          return <article key={key} className="space-y-3 border-t pt-3">
+            <h4 className="text-sm font-medium">{conflict.label}</h4>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {conflict.options.map(option => <div key={JSON.stringify([option.sourceId, option.value])} className="space-y-2 rounded-md bg-muted p-3 text-sm">
+                <p className="break-words font-medium">{option.value}</p>
+                <p className="break-words text-muted-foreground">{source(option.sourceId, field)} · {option.evidence}</p>
+                <Button type="button" size="sm" variant="outline" disabled={!canReview}
+                  aria-pressed={choice?.value === option.value && choice?.sourceId === option.sourceId}
+                  onClick={() => chooseConflict(key, option.value, option.sourceId)}>采用 {option.value}</Button>
+              </div>)}
+            </div>
+            <label className="block text-sm">确认值
+              <Input maxLength={600} disabled={!canReview} value={choice?.value ?? current ?? ""}
+                onChange={event => {
+                  const value = event.target.value;
+                  setConflictChoices(previous => ({ ...previous, [key]: value.trim() ? { value } : undefined }));
+                }} placeholder="选择上方资料，或手动填写"/>
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {current && !choice && <Button type="button" size="sm" variant="outline" disabled={!canReview} onClick={() => chooseConflict(key, current, conflict.fieldId ? answerSources[conflict.fieldId] : undefined)}>采用已填写值</Button>}
+              <Button type="button" size="sm" variant="ghost" disabled={!canReview} aria-pressed={choice?.value === ""}
+                onClick={() => chooseConflict(key, "")}>{choice?.value === "" ? "已跳过" : "跳过此项"}</Button>
+              {!choice && <span className="text-sm text-muted-foreground">待确认</span>}
+            </div>
+          </article>;
+        })}
+      </section>}
       {cp.supplemental?.result && <section className="space-y-3 rounded-lg border p-4">
         <h3 className="font-medium">AI 补充建议</h3>
         {cp.supplemental.result.facts.map(fact => {
+          if (conflicts.some(conflict => matchesConflictFact(conflict, fact))) return null;
           const existing = brief.facts.find(current => current.id === fact.id) ??
             brief.facts.find(current => current.label === fact.label);
           return <SupplementSuggestion key={fact.id} label={fact.label} value={fact.value}
-            current={existing?.value} source={sourceLabel(fact.sourceId)} disabled={!editable}
+            current={existing?.value} source={source(fact.sourceId, { ...fact, kind: "fact", id: existing?.id ?? fact.id })} disabled={!canReview}
             onAdopt={() => setBrief({ ...brief, facts: existing
               ? brief.facts.map(current => current === existing ? { ...fact, id: existing.id } : current)
               : [...brief.facts, fact] })}/>;
         })}
         {cp.supplemental.result.answers.map(suggestion => {
           const field = brief.missingFields.find(item => item.id === suggestion.id);
-          if (!field) return null;
+          if (!field || conflicts.some(conflict => conflict.fieldId === field.id)) return null;
           const hasSource = suggestion.sourceIds.length > 0;
           return <SupplementSuggestion key={suggestion.id} label={field.question} value={suggestion.answer}
-            current={answers[suggestion.id]} source={suggestion.sourceIds.map(sourceLabel).join("、")}
-            evidence={suggestion.evidence} disabled={!editable}
-            onAdopt={hasSource ? () => setAnswers(current => ({ ...current, [suggestion.id]: suggestion.answer })) : undefined}/>;
+            current={answers[suggestion.id]} source={suggestion.sourceIds.map(id => <span key={id} className="mr-2">{source(id, answerField(field))}</span>)}
+            evidence={suggestion.evidence} disabled={!canReview}
+            onAdopt={hasSource ? () => reviseAnswer(suggestion.id, suggestion.answer, suggestion.sourceIds[0]) : undefined}/>;
         })}
         {!cp.supplemental.result.facts.length && !cp.supplemental.result.answers.length &&
           <p className="text-sm text-muted-foreground">现有资料没有可补充的内容。</p>}
@@ -79,16 +170,28 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, onSubm
       <label className="block text-sm">商品名称<Input value={brief.identity} onChange={e=>setBrief({ ...brief, identity: e.target.value })}/></label>
       <label className="block text-sm">品类<Input value={brief.category} onChange={e=>setBrief({ ...brief, category: e.target.value })}/></label>
       <p className="text-sm">确认下列可用事实；不确定的内容请删除，留给场景或可见细节表达。</p>
-      {brief.facts.map((fact,i)=><div key={fact.id} className="flex items-start gap-2"><label className="grow text-sm">{fact.label}<Input value={fact.value} onChange={e=>setBrief({ ...brief, facts: brief.facts.map((f,j)=>j===i ? { ...f, value:e.target.value } : f) })}/></label><Button variant="ghost" onClick={()=>setBrief({ ...brief, facts: brief.facts.filter((_,j)=>j!==i) })}>删除</Button></div>)}
-      {brief.missingFields.map(field => <label key={field.id} className="block text-sm">
-        {field.question}
-        <Textarea aria-label={field.question} value={answers[field.id] || ""}
-          onChange={event => setAnswers({ ...answers, [field.id]: event.target.value })}
-          placeholder={simple ? "选填，留空时按现有资料设计" : "可填写资料，或写：未知，按现有资料设计"} rows={2}/>
-      </label>)}
+      {brief.facts.filter(fact => !conflicts.some(conflict => matchesConflictFact(conflict, fact))).map(fact =>
+        <div key={fact.id} className="flex items-start gap-2"><div className="min-w-0 grow">
+          <label className="block text-sm">{fact.label}<Input value={fact.value}
+            onChange={event => setBrief({ ...brief, facts: brief.facts.map(item => item.id === fact.id ? { ...item, value: event.target.value, sourceId: "manual" } : item) })}/></label>
+          {fact.sourceId !== "manual" && <p className="mt-1 text-xs text-muted-foreground">来源 · {source(fact.sourceId, { ...fact, kind: "fact" })}</p>}
+        </div><Button variant="ghost" onClick={() => setBrief({ ...brief, facts: brief.facts.filter(item => item.id !== fact.id) })}>删除</Button></div>)}
+      {brief.missingFields.filter(field => !conflicts.some(conflict => conflict.fieldId === field.id)).map(field => <div key={field.id}>
+        <label className="block text-sm">{field.question}
+          <Textarea aria-label={field.question} value={answers[field.id] || ""}
+            onChange={event => reviseAnswer(field.id, event.target.value)}
+            placeholder={simple ? "选填，留空时按现有资料设计" : "可填写资料，或写：未知，按现有资料设计"} rows={2}/>
+        </label>
+        {photos.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => setSourceTarget({ field: answerField(field), assetId: answerSources[field.id] !== "description" ? answerSources[field.id] : undefined })}>选图复读</Button>}
+      </div>)}
       {cp.productIdentity && <fieldset className="space-y-3 rounded-lg border p-4"><legend>核对原图的实际视角</legend><p className="text-sm text-muted-foreground">同角度多张照片仍算单视图；局部特写不算新的整机视角。单视图先生成三视图角色卡。</p>{(cp.sourceAssets?.product || []).map((assetId,i)=><div key={assetId} className="flex flex-wrap gap-3 text-sm"><span>原图 {i+1}</span>{Object.entries(viewNames).map(([value,label])=><label key={value} className="flex items-center gap-1"><input type="checkbox" checked={brief.sourceViews?.find(v=>v.assetId===assetId)?.views.includes(value as keyof typeof viewNames) || false} onChange={e=>{const current=brief.sourceViews?.find(v=>v.assetId===assetId)?.views || [];const views=e.target.checked?[...current,value as keyof typeof viewNames]:current.filter(v=>v!==value);setBrief({...brief,sourceViews:[...(brief.sourceViews || []).filter(v=>v.assetId!==assetId),{assetId,views:views.length?views:["unknown"]}]});}}/>{label}</label>)}</div>)}</fieldset>}
       {simple && <p className="text-sm text-muted-foreground">确认后制作多视图与整套提示词；单视图会先调用图像模型制作角色卡。详情页风格图和整套图片分别等待后续确认。</p>}
-      <Button disabled={!editable || (!simple && brief.missingFields.some(f=>!answers[f.id]?.trim()))} onClick={()=>onSubmit("answers", { ...mutate(), brief, authorizeProduction:simple, answers: brief.missingFields.map(f=>({ id:f.id, answer:answers[f.id]?.trim() || "" })) })}>{simple?"确认资料，准备多视图与提示词":cp.productIdentity?"确认资料，进入产品角色卡":"确认资料，开始整套策划"}</Button>
+      <Button disabled={!canReview || conflicts.some(conflict => !conflictChoices[sourceConflictKey(conflict)]) ||
+        (!simple && brief.missingFields.some(field => !answers[field.id]?.trim() && !conflicts.some(conflict => conflict.fieldId === field.id)))}
+        onClick={() => onSubmit("answers", { ...mutate(), brief, authorizeProduction: simple, conflictChoices,
+          answers: brief.missingFields.map(field => ({ id: field.id, answer: answers[field.id]?.trim() || "", sourceId: answerSources[field.id] })) })}>
+        {simple ? "确认资料，准备多视图与提示词" : cp.productIdentity ? "确认资料，进入产品角色卡" : "确认资料，开始整套策划"}
+      </Button>
     </div>}
     {step==="facts" && cp.inputConfirmed && cp.brief && <div className="space-y-3"><h2 className="font-semibold">已确认资料：{cp.brief.identity}</h2>{cp.brief.facts.map(f=><p key={f.id} className="text-sm">{f.label}：{f.value}</p>)}<p className="text-sm text-muted-foreground">已冻结的事实用于本套所有页面；更换商品请新建作品。</p></div>}
     {show("strategy") && cp.strategy && <details open={step==="strategy"}><summary className="cursor-pointer text-sm">购买主线、页面矩阵与研究依据</summary><div className="mt-3 space-y-3 text-sm">

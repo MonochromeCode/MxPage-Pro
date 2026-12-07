@@ -54,9 +54,23 @@ exports.respond = async (req, res, { pending, calls, forbidden }) => {
     const system = body.messages[0].content;
     const input = JSON.parse(body.messages[1].content[0].text);
     assert.ok(!system.includes('页面检查模型'));
-    const kind = input.sourceIds ? 'BRIEF' : input.supplementSourceIds?'SUPPLEMENT':input.slots ? 'STRATEGY' : input.feedback?'FEEDBACK':input.pageIndexes ? 'DIRECTION' : 'UNEXPECTED';
+    const kind = input.field ? 'SOURCE_READ' : input.sourceIds ? 'BRIEF' : input.supplementSourceIds?'SUPPLEMENT':input.slots ? 'STRATEGY' : input.feedback?'FEEDBACK':input.pageIndexes ? 'DIRECTION' : 'UNEXPECTED';
     assert.notEqual(kind,'UNEXPECTED');
-    const value = kind === 'BRIEF' ? v5Brief() : kind==='SUPPLEMENT'?{facts:[{id:'extra-appearance',label:'杯柄外观',value:'杯柄位于单侧',sourceId:input.supplementSourceIds.find(id=>id!=='description'),use:'appearance'}],answers:[{id:'finish',answer:'米白色',sourceIds:[input.supplementSourceIds.find(id=>id!=='description')],evidence:'补充图中的杯面'}]}:kind === 'STRATEGY' ? v5Strategy(input) : v5Directions(input);
+    const value = kind === 'SOURCE_READ' ? { value: '500 mL', evidence: '容量 500 mL' } :
+      kind === 'BRIEF' ? v5Brief() : kind==='SUPPLEMENT' ? {
+        facts:[{id:'extra-appearance',label:'杯柄外观',value:'杯柄位于单侧',sourceId:input.supplementSourceIds[1],use:'appearance'}],
+        answers:[{id:'finish',answer:'米白色',sourceIds:[input.supplementSourceIds[1]],evidence:'补充图中的杯面'}],
+        conflicts:[{label:'容量',fieldId:null,use:'specification',options:[
+          {value:'400 mL',sourceId:input.supplementSourceIds[1],evidence:'规格 400 mL'},
+          {value:'500 mL',sourceId:input.supplementSourceIds[2],evidence:'容量 500 mL'},
+        ]}],
+      } : kind === 'STRATEGY' ? v5Strategy(input) : v5Directions(input);
+    if (kind === 'SOURCE_READ') {
+      const images = body.messages[1].content.filter(part => part.type === 'image_url');
+      assert.equal(images.length, 1);
+      const { width, height } = await sharp(Buffer.from(images[0].image_url.url.split(',')[1], 'base64')).metadata();
+      assert.ok(width > 100 && width < 600 && height > 100 && height < 750);
+    }
     if(kind==='BRIEF')value.sourceViews=input.sourceIds.map(assetId=>({assetId,views:['front']}));
     if(kind==='DIRECTION'||kind==='FEEDBACK')for(const page of value.pages){page.copyBlocks=page.textBlocks.map(({id,role,text,factIds,step})=>({id,role,text,factIds,step}));delete page.textBlocks;if(kind==='FEEDBACK')page.composition='暖白场景，三个不同细节及解释';}
     calls.push({ kind, model: body.model });
@@ -102,6 +116,29 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     const conflict=suggestion.locator('..');
     assert.match(await conflict.innerText(), /表单当前值\s+浅灰色/);
     assert.match(await conflict.innerText(), /AI 建议值\s+米白色/);
+    const capacity = page.getByRole('region', { name: '资料冲突' });
+    await capacity.getByRole('button', { name: '查看资料图 2 · 容量', exact: true }).click();
+    const sourceDialog = page.getByRole('dialog', { name: '核对原图 · 容量' });
+    assert.match(await sourceDialog.getByRole('combobox').locator('option:checked').textContent(), /资料图 2/);
+    const originalPhoto = sourceDialog.getByRole('img', { name: '资料图 2' });
+    await until(() => originalPhoto.evaluate(img => img.complete && img.naturalWidth > 0), 'source image loaded');
+    await sourceDialog.getByRole('button', { name: '放大原图' }).click();
+    const bounds = await originalPhoto.boundingBox();
+    assert.ok(bounds.width >= 1200);
+    await page.mouse.move(bounds.x + 100, bounds.y + 50);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + 420, bounds.y + 320, { steps: 5 });
+    await page.mouse.up();
+    await sourceDialog.getByRole('button', { name: '识别框选区域' }).click();
+    await sourceDialog.getByRole('button', { name: '采用局部识别结果' }).waitFor();
+    await sourceDialog.getByRole('button', { name: '关闭原图' }).click();
+    assert.equal(await capacity.getByLabel('确认值').inputValue(), '');
+    assert.equal(await finish.inputValue(), '浅灰色');
+    await page.reload();
+    await page.getByRole('region', { name: '最近一次局部识别' }).getByText('500 mL', { exact: true }).waitFor();
+    await capacity.getByRole('button', { name: '采用 500 mL', exact: true }).click();
+    assert.equal(await capacity.getByLabel('确认值').inputValue(), '500 mL');
+    await finish.fill('浅灰色');
     await page.getByRole('button',{name:'采用建议 · 杯柄外观',exact:true}).click();
     assert.equal(await finish.inputValue(), '浅灰色');
     await page.getByRole('button',{name:'确认资料，准备多视图与提示词',exact:true}).click();
@@ -118,6 +155,8 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await panel.waitFor();
     const run = await db.detailRun.findFirstOrThrow({ where: { projectId: project.id } });
     assert.equal(run.status, 'WAITING_PROMPTS');
+    assert.equal(run.checkpoint.brief.facts.find(fact => fact.label === '容量').value, '500 mL');
+    assert.match(run.checkpoint.brief.facts.find(fact => fact.id === 'answer-finish').sourceId, /^user:/);
     assert.equal(calls.filter(call => call.kind === 'IMAGE').length, 0);
     const hero = page.getByRole('textbox', { name: '第 1 页完整提示词', exact: true });
     const advanced = panel.getByText('高级 · 完整提示词', { exact: true }).filter({ visible: true });
@@ -259,6 +298,7 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     assert.equal(calls.filter(call => call.kind === 'DIRECTION').length, 1);
     assert.equal(calls.filter(call => call.kind === 'FEEDBACK').length, 1);
     assert.equal(calls.filter(call => call.kind === 'SUPPLEMENT').length, 1);
+    assert.equal(calls.filter(call => call.kind === 'SOURCE_READ').length, 1);
     const finalRun=await db.detailRun.findUniqueOrThrow({where:{id:run.id}});
     assert.ok(finalRun.checkpoint.images.every(image=>image.assetId===image.rawAssetId));
     assert.ok(calls.filter(call=>call.kind==='IMAGE').every(call=>!call.prompt.includes('fontSize')&&!call.prompt.includes('无新增文字底图')));

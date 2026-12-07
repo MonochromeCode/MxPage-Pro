@@ -23,6 +23,8 @@ let imagePrompts:string[]=[];
 let multipleViews=false;
 let batchReply:((pages:any[])=>unknown[])|undefined;
 let holdImage: Promise<void> | undefined;
+let sourceReadMock: ((images: Array<{ image_url: { url: string; detail: string } }>) => Promise<Response>) | undefined;
+let supplementConflicts: unknown[] | undefined;
 const cpOf=(r:{checkpoint:unknown})=>r.checkpoint as V5Checkpoint;
 const pause=()=>new Promise(r=>setTimeout(r,10));
 async function settle(id:string){for(let i=0;i<1500;i++){const r=await db.detailRun.findUniqueOrThrow({where:{id}});if(!["RUNNING","PENDING"].includes(r.status)&&!(globalThis as any).detailV5Workers?.has(id))return r;await pause();}throw new Error("V5 did not settle");}
@@ -50,6 +52,11 @@ before(async()=>{
    }
    const body=JSON.parse(String(init?.body));assertStrictResponseSchema(body.response_format.json_schema.schema);
    const data=JSON.parse(body.messages[1].content[0].text),system=body.messages[0].content;
+   if (data.field) {
+     calls.push("source-read");
+     assert.ok(sourceReadMock);
+     return sourceReadMock(body.messages[1].content.filter((part: { type: string }) => part.type === "image_url"));
+   }
    if(data.slots && system.includes(narrativeCopyRules)){
      assert.equal(body.response_format.json_schema.schema.properties.pages.minItems,data.slots.length);
      assert.equal(body.response_format.json_schema.schema.properties.pages.maxItems,data.slots.length);
@@ -58,7 +65,7 @@ before(async()=>{
    referenceCalls.push({kind:data.sourceIds?"brief":data.slots?"strategy":data.supplementSourceIds?"supplement":data.feedback?"feedback":"direction",count:body.messages[1].content.filter((p:{type:string})=>p.type==="image_url").length});
    assert.doesNotMatch(system,/你是.*质检|整套页面检查模型|单图检查模型/);
    if(data.sourceIds){calls.push("brief");return completion({...brief,missingFields:[],sourceViews:data.sourceIds.map((assetId:string,i:number)=>({assetId,views:multipleViews && i>0?["side"]:["front"]}))});}
-   if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"图片底部标注：外观补充",value:"从图中可见白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""}))});}
+   if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"图片底部标注：外观补充",value:"从图中可见白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""})),conflicts:supplementConflicts});}
    if(data.slots){calls.push("strategy");const planned=strategy(data.slots.filter((p:any)=>p.kind==="HERO").length,data.slots.filter((p:any)=>p.kind==="DETAIL").length);return completion(data.moduleLibrary?withEditorial(planned):planned);}
    assert.ok(data.pageIndexes.length<=4);assert.ok(data.strategy.visualSystem);assert.ok(data.pageRequirements);calls.push(data.feedback?"feedback":"direction");const pages=data.pageIndexes.map((index:number)=>{
      const page=direction(index);page.textBlocks=page.textBlocks.map(b=>({...b,fontWeight:b.role==="headline"?"bold":"normal",verticalAlign:"top",padding:0,radius:0}));
@@ -70,7 +77,7 @@ before(async()=>{
    });return completion({pages:batchReply ? batchReply(pages) : pages});
  };
 });
-beforeEach(()=>{calls=[];referenceCalls=[];planningCalls=[];imagePrompts=[];failImage=false;failRender=false;thinDirection=false;multipleViews=false;peak=0;holdImage=undefined;batchReply=undefined;});
+beforeEach(()=>{calls=[];referenceCalls=[];planningCalls=[];imagePrompts=[];failImage=false;failRender=false;thinDirection=false;multipleViews=false;peak=0;holdImage=undefined;batchReply=undefined;sourceReadMock=undefined;supplementConflicts=undefined;});
 afterEach(async () => {
  const workers: Set<string> | undefined = (globalThis as any).detailV5Workers;
  for (const id of workers ?? []) await settle(id);
@@ -243,6 +250,103 @@ test("AI supplementation stays a draft and needs explicit adoption and productio
  assert.equal(run.status,"WAITING_IDENTITY");
  assert.deepEqual(cp.answers,[]);
  assert.deepEqual(cp.brief!.facts,original);
+});
+
+test("local source reads send only the crop, survive recovery and preserve adopted evidence", async () => {
+ let run = await start(1, 2, "WAITING_INPUT", true, true, 1, true);
+ let cp = cpOf(run);
+ const rotatedPhoto = await sharp({ create: { width: 1000, height: 750, channels: 3, background: "#d3cfc3" } })
+   .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+ const { id: assetId } = await storage.saveUploadAsset({ projectId: run.projectId, type: "DETAIL",
+   fileName: "label.jpg", fileBuffer: rotatedPhoto, mimeType: "image/jpeg", sortOrder: 2 });
+ const otherProject = await db.project.create({ data: { name: "另一件商品", platform: "general_ecommerce", style: "generic_clean" } });
+ const other = await storage.saveUploadAsset({ projectId: otherProject.id, type: "MAIN", fileName: "other.png", fileBuffer: png, mimeType: "image/png", sortOrder: 0 });
+ cp.brief!.missingFields = [{ id: "model", question: "型号" }];
+ await db.detailRun.update({ where: { id: run.id }, data: { checkpoint: JSON.parse(JSON.stringify(cp)) } });
+ const body = {
+   revision: cp.revision, confirmationId: randomUUID(), assetId, authorizePlanning: true,
+   field: { kind: "answer", id: "model", label: "型号", use: "specification" },
+   region: { x: 0.2, y: 0.3, width: 0.2, height: 0.2 },
+ };
+ await assert.rejects(control(run, "read-source", { ...body, assetId: other.id }), /本作品/);
+ await assert.rejects(control(run, "read-source", { ...body, assetId: cp.sourceAssets!.style[0] }), /本作品/);
+ await assert.rejects(control(run, "read-source", { ...body, region: { ...body.region, x: 0.95 } }), /超出原图/);
+ let disconnect = true;
+ sourceReadMock = async images => {
+   const stored = cpOf(await db.detailRun.findUniqueOrThrow({ where: { id: run.id } }));
+   const request = stored.requests[`SOURCE_READ:${stored.sourceReading!.revision}`];
+   assert.match(request.requestId, /^[a-f\d-]{36}$/);
+   assert.equal(request.state, "running");
+   assert.equal(images.length, 1);
+   assert.equal(images[0].image_url.detail, "high");
+   const { width, height } = await sharp(Buffer.from(images[0].image_url.url.split(",")[1], "base64")).metadata();
+   assert.deepEqual([width, height], [150, 200]);
+   if (disconnect) throw new Error("model timed out after dispatch");
+   return completion({ value: "外盒标：AB-12", evidence: "MODEL AB-12" });
+ };
+ await control(run, "read-source", body);
+ run = await settle(run.id);
+ assert.equal(run.status, "FAILED");
+ cp = cpOf(run);
+ assert.equal(cp.requests[`SOURCE_READ:${cp.sourceReading!.revision}`].state, "uncertain");
+ await control(run, "resume", {});
+ run = await settle(run.id);
+ assert.equal(run.status, "FAILED");
+ assert.equal(calls.filter(call => call === "source-read").length, 1);
+ disconnect = false;
+ await control(run, "resume", { retryUncertain: true });
+ run = await settle(run.id);
+ cp = cpOf(run);
+ assert.equal(run.status, "WAITING_INPUT", run.error || "");
+ assert.deepEqual(cp.sourceReading!.result, { value: "AB-12", evidence: "MODEL AB-12" });
+ assert.ok(!cp.brief!.facts.some(fact => fact.value === "AB-12"));
+ assert.equal(cp.inputConfirmed, undefined);
+ await control(run, "read-source", body);
+ assert.equal(calls.filter(call => call === "source-read").length, 2);
+ sourceReadMock = async () => completion({ value: "", evidence: "" });
+ await control(run, "read-source", { ...body, revision: cp.revision, confirmationId: randomUUID() });
+ run = await settle(run.id);
+ cp = cpOf(run);
+ assert.equal(cp.sourceReading!.result!.value, "");
+ sourceReadMock = async () => { throw new Error("model timed out after dispatch"); };
+ await control(run, "read-source", { ...body, revision: cp.revision, confirmationId: randomUUID() });
+ run = await settle(run.id);
+ const skippedRevision = cpOf(run).revision;
+ await control(run, "skip-source-read", { revision: skippedRevision, confirmationId: randomUUID() });
+ run = await settle(run.id);
+ cp = cpOf(run);
+ assert.equal(run.status, "WAITING_INPUT");
+ assert.equal(cp.requests[`SOURCE_READ:${skippedRevision}`].state, "uncertain");
+ assert.equal(calls.filter(call => call === "source-read").length, 4);
+ await control(run, "answers", { revision: cp.revision, confirmationId: randomUUID(), brief: cp.brief,
+   answers: [{ id: "model", answer: "AB-12", sourceId: assetId }], authorizeProduction: true });
+ run = await settle(run.id);
+ assert.equal(cpOf(run).brief!.facts.find(fact => fact.id === "answer-model")?.sourceId, assetId);
+});
+
+test("conflicting source values require an explicit choice and keep the selected source", async () => {
+ let run = await start(1, 2, "WAITING_INPUT", false, true, 1, true);
+ let cp = cpOf(run);
+ const [assetId] = cp.sourceAssets!.product;
+ const first = { value: "4 L", sourceId: "description", evidence: "容量 4 L" };
+ const second = { value: "5 L", sourceId: assetId, evidence: "额定容积 5 L" };
+ supplementConflicts = [
+   { fieldId: "capacity", label: "容量", use: "specification", options: [first, second, { ...second, sourceId: "foreign" }, second] },
+   { fieldId: null, label: "电压", use: "specification", options: [{ ...first, value: "220 V" }, { ...second, value: "２２０Ｖ" }] },
+ ];
+ await control(run, "suggestions", { revision: cp.revision, confirmationId: randomUUID(), authorizePlanning: true });
+ run = await settle(run.id);
+ cp = cpOf(run);
+ assert.equal(run.status, "WAITING_INPUT", run.error || "");
+ assert.deepEqual(cp.sourceConflicts, [{ fieldId: "capacity", label: "容量", use: "specification", options: [first, second] }]);
+ const confirmation = { revision: cp.revision, confirmationId: randomUUID(), brief: cp.brief, answers: [], authorizeProduction: true };
+ await assert.rejects(control(run, "answers", confirmation), /冲突字段/);
+ await control(run, "answers", { ...confirmation, conflictChoices: { "field:capacity": second } });
+ run = await settle(run.id);
+ const facts = cpOf(run).brief!.facts.filter(fact => fact.label === "容量");
+ assert.equal(facts.length, 1);
+ assert.equal(facts[0].value, "5 L");
+ assert.equal(facts[0].sourceId, assetId);
 });
 
 test("thin image-model pages retain usable copy and reach prompt review using the saved plan",async()=>{

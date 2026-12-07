@@ -16,7 +16,7 @@ import type { DetailRunInput } from "../contracts";
 import { briefSchema, factSchema, directionSchema, copyBlockSchema, textBlockSchema, pageSchema, strategySchema, type PageDirection, type V5Checkpoint } from "./contracts";
 import { generationStyleIds } from "./references";
 import { briefPrompt, strategyPrompt, directionPrompt, compilePrompt } from "./prompts";
-import { evidenceAwareSlots, resolveCategory, sampleIndexes, strategyIssues } from "./strategy";
+import { evidenceAwareSlots, posterLayoutInstructions, resolveCategory, sampleIndexes, separateAdjacentProductPosters, strategyIssues } from "./strategy";
 import { retrieveResearch, retrievePlanningResearch, narrativeResearchInput } from "./research";
 import { renderPage, renderKey, preflightLayout } from "./renderer";
 import { alignBatch, completeImageDirection, readDirectionBatch } from "./direction-batch";
@@ -129,6 +129,7 @@ export async function executeV5(runId: string) {
       const planningStyles=modernVisuals && operation!=="v5_brief" ? await styles() : [];
       const card=cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? [await assetImage(cp.productIdentity.assetId,projectId)] : [];
       const retail = narrative && cp.libraryVersions?.retailComposition && ["v5_strategy","v5_direction","v5_sample_feedback"].includes(operation);
+      if (modelRendered && operation === "v5_strategy") system += "\n相邻详情页都需要使用产品海报时，为它们选择不同的 layout，并在 mainVisual 中落实不同的主体与文案位置。";
       if (retail && shots) system += `\n以下是按 index 分配的拍摄任务。先按每页独有的照片选模块并写标题，用户明确指定的镜头、商品证据和必要条件优先。重复使用同一颜色或形容词不能成为新增信息。\n${JSON.stringify(shots)}`;
       return invokeStructured({ ...textSettings(input.providerSnapshot), apiKey: context.apiKey, baseUrl: context.provider.baseUrl, model: input.planningModelId, schema, normalizeResponse, system: `${system}\n${retail ? retailCompositionRules : ""}\n${identityReferenceInstruction(references.product.length,cp.productIdentity)}\n${planningStyles.length?"尾部设计参考只能提供构图、光线和色彩，不能迁移产品事实。":""}`, input: JSON.stringify(data), images: [...await products(),...card,...planningStyles], timeoutMs: 180000, maxAttempts: 1, requestId: id, monitor: { projectId, runId, operation } });
     };
@@ -210,9 +211,17 @@ export async function executeV5(runId: string) {
       if(editorial)cp.research.pages=retrieveResearch(brief,input.heroCount,input.detailCount,true,cp.strategy!.pages).pages;
     }
     const strategy = cp.strategy!;
+    const canAdjustPosters = modelRendered && !cp.promptReview && !cp.recoverImagesOnly && !Object.keys(cp.directions).length;
     if (cp.pageContentVersion) cp.pageContentRequirements ??= editorial?editorialRequirements(strategy):pageContentRequirements(strategy);
-    const issues = cp.promptReview?.approvedAt ? [] : [...strategyIssues(strategy, brief, input.heroCount, input.detailCount),...(editorial?editorialPlanIssues(strategy):[])];
+    const issues = cp.promptReview?.approvedAt ? [] : [...strategyIssues(strategy, brief, input.heroCount, input.detailCount, { allowRepeatedPosterLayouts: canAdjustPosters }),...(editorial?editorialPlanIssues(strategy):[])];
     if (issues.length) throw new Error(issues.join("；"));
+    if (canAdjustPosters) {
+      const layouts = separateAdjacentProductPosters(strategy);
+      if (Object.keys(layouts).length) {
+        cp.posterLayouts = { ...cp.posterLayouts, ...layouts };
+        await persist();
+      }
+    }
     if(cp.productIdentity && !simple && !cp.stageApprovals?.strategy){await finish("WAITING_STRATEGY","确认购买主线、页面矩阵和整套风格");return;}
     const modelTextBlockSchema = modernVisuals ? textBlockSchema.required({fontWeight:true,verticalAlign:true,padding:true,radius:true}) : textBlockSchema.omit({fontWeight:true,verticalAlign:true,padding:true,radius:true});
     const baseDirectionSchema = directionSchema.omit({referencePolicy:true,imageLayout:true,copyBlocks:true}).extend({textBlocks:z.array(modelTextBlockSchema).max(16)});
@@ -227,11 +236,20 @@ export async function executeV5(runId: string) {
       if (!indexes.length) continue;
       await persist("逐页美术设计");
       const key = `DIRECTION:${cp.revision}:${start}`, old = cp.requests[key];
+      const posterComposition = Object.fromEntries(indexes.flatMap(index => {
+        const layout = cp.posterLayouts?.[index];
+        return layout === strategy.pages[index].layout && layout
+          ? [[index, posterLayoutInstructions[layout]] as const] : [];
+      }));
       const saveBatch = (pages:PageDirection[]) => {
         const aligned = alignBatch(pages,indexes);
         const batch = indexes.map(index => {
           const draft = aligned.get(index);
-          if (modelRendered) return completeImageDirection(brief,strategy,index,cp.pageContentRequirements?.[index],draft);
+          if (modelRendered) {
+            const direction = completeImageDirection(brief,strategy,index,cp.pageContentRequirements?.[index],draft);
+            const composition = posterComposition[index];
+            return composition ? { ...direction, composition: `${composition} 若原构图描述的主体或主文案位置冲突，以这个位置为准。其余画面细节：${direction.composition}` } : direction;
+          }
           if (!draft) throw new Error(`第 ${index+1} 页缺少可排版的分镜`);
           return draft;
         });
@@ -244,7 +262,8 @@ export async function executeV5(runId: string) {
         await persist();
         continue;
       }
-      await request(key, id => text(z.object({pages:z.array(outputSchema)}), `${designPrompt}\n只返回 pageIndexes 指定的页，按其顺序原样抄写每个 index。`, { brief, productIdentity:cp.productIdentity, strategy, research: narrative?narrativeResearchInput(cp.research!):cp.research, pageRequirements: cp.pageContentRequirements, pageIndexes: indexes, previousDirections:editorial?previousDirectionContext(cp.directions):undefined, currentPages:editorial?editorialBatchPages(strategy,indexes):undefined, language: input.language }, id, "v5_direction", raw => readDirectionBatch(raw,indexes,row=>outputSchema.safeParse(row).success)), result => saveBatch(result.pages.map(normalizeDirection)));
+      const posterRule = Object.keys(posterComposition).length ? "\nposterComposition 指定了本批个别页面的主体与文字位置。composition 必须落实对应要求，保持页面职责和内容。" : "";
+      await request(key, id => text(z.object({pages:z.array(outputSchema)}), `${designPrompt}${posterRule}\n只返回 pageIndexes 指定的页，按其顺序原样抄写每个 index。`, { brief, productIdentity:cp.productIdentity, strategy, research: narrative?narrativeResearchInput(cp.research!):cp.research, pageRequirements: cp.pageContentRequirements, pageIndexes: indexes, previousDirections:editorial?previousDirectionContext(cp.directions):undefined, currentPages:editorial?editorialBatchPages(strategy,indexes):undefined, posterComposition:posterRule?posterComposition:undefined, language: input.language }, id, "v5_direction", raw => readDirectionBatch(raw,indexes,row=>outputSchema.safeParse(row).success)), result => saveBatch(result.pages.map(normalizeDirection)));
     }
     if(cp.productIdentity && !simple && !cp.stageApprovals?.design){await finish("WAITING_DESIGN","逐页确认画面、辅助模块和精确文字");return;}
     if (!cp.promptReview?.pages.length) {

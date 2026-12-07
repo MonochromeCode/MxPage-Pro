@@ -221,6 +221,7 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     const errors = data.strategy ? [...strategyIssues(data.strategy, cp.brief, input.heroCount, input.detailCount),...((cp.renderMode==="image-model" && usesEditorialPlanning(cp.libraryVersions?.template))?editorialPlanIssues(data.strategy):[])] : []; if (errors.length) throw new Error(errors.join("；"));
     cp.history ??= []; cp.history.push(JSON.parse(JSON.stringify({ revision: cp.revision, research:cp.research, strategy: cp.strategy, pageContentRequirements:cp.pageContentRequirements, directions: cp.directions, promptReview: cp.promptReview, images: cp.images, samples: cp.samples })));
     cp.strategy = data.replan ? undefined : data.strategy; cp.revision++;
+    if (data.replan) cp.posterLayouts = undefined;
     if(cp.productIdentity)cp.stageApprovals={};
     if (cp.pageContentVersion) cp.pageContentRequirements = cp.strategy ? Object.fromEntries(Object.entries((cp.renderMode==="image-model" && usesEditorialPlanning(cp.libraryVersions?.template))?editorialRequirements(cp.strategy):pageContentRequirements(cp.strategy)).map(([index, requirement]) => [index, cp.images.some(i=>i.index===Number(index) && i.assetId) ? cp.pageContentRequirements?.[index] || requirement : requirement])) : undefined;
     if (data.replan) { cp.planningDirection=data.direction; cp.research=(cp.renderMode==="image-model" && usesEditorialPlanning(cp.libraryVersions?.template))?undefined:retrieveResearch(cp.brief,input.heroCount,input.detailCount); }

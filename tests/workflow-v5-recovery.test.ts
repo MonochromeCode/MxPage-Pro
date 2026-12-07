@@ -12,6 +12,8 @@ import { assertStrictResponseSchema } from "./helpers/strict-response-schema";
 import { BRAND_TEMPLATE_VERSION } from "../lib/detail-runs/v5/brand-voice";
 import { EDITORIAL_TEMPLATE_VERSION, NARRATIVE_TEMPLATE_VERSION, editorialStyleInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "../lib/detail-runs/v5/editorial";
 import { withEditorial } from "./editorial-fixtures";
+import { strategyIssues } from "../lib/detail-runs/v5/strategy";
+import { retrieveResearch } from "../lib/detail-runs/v5/research";
 let directory:string, db:typeof import('../lib/db/prisma').prisma, service:typeof import('../lib/detail-runs/service'), storage:typeof import('../lib/storage/asset-manager'),runtime:typeof import('../lib/services/provider-runtime'),png:Buffer;
 const credentials={apiKey:"isolated-v5-test-key",baseUrl:"https://v5.test/v1"},originalFetch=globalThis.fetch;
 let calls:string[]=[],failImage=false,failRender=false,thinDirection=false,inFlight=0,peak=0;
@@ -117,6 +119,40 @@ test("new tasks freeze brand voice through planning, direction and compilation w
  assert.ok(!cp.promptReview!.pages[2].prompt.match(/禁止项：[^\n]*本页以已指明部位/));
  assert.deepEqual(calls,["brief","identity","strategy","direction"]);
 });
+
+test("resuming a saved plan separates the page 8 poster without repeating strategy", async () => {
+  let run = await start(3, 6, "WAITING_IDENTITY", false, true, 1, true);
+  const checkpoint = cpOf(run);
+  checkpoint.productIdentity!.approvedAt = new Date().toISOString();
+  const plan = withEditorial(strategy(3, 6));
+  for (const [index, layout] of [[6, "top"], [7, "top"], [8, "left"]] as const) {
+    Object.assign(plan.pages[index], { visualType: "product", layout });
+  }
+  plan.pages[7].editorial.contentForm = "promise";
+  const error = "页面 8 连续使用相同产品海报构图";
+  assert.deepEqual(strategyIssues(plan, checkpoint.brief!, 3, 6), [error]);
+  checkpoint.strategy = plan;
+  checkpoint.research = retrieveResearch(checkpoint.brief!, 3, 6, true, plan.pages);
+  checkpoint.requests[`STRATEGY:${checkpoint.revision}`] = { state: "completed", requestId: randomUUID() };
+  await db.detailRun.update({ where: { id: run.id }, data: { status: "FAILED", stage: "STRATEGY", error, checkpoint: JSON.parse(JSON.stringify(checkpoint)) } });
+  const callCount = calls.length;
+  await control(run, "resume", {});
+  run = await settle(run.id);
+
+  assert.equal(run.status, "WAITING_PROMPTS", run.error || "");
+  assert.deepEqual(calls.slice(callCount), ["direction", "direction", "direction"]);
+  const saved = cpOf(run);
+  const page8 = saved.strategy!.pages[7];
+  assert.equal(page8.layout, "right");
+  assert.deepEqual(saved.strategy!.pages, plan.pages.map((page, index) => index === 7 ? { ...page, layout: "right" } : page));
+  const directionRequest = planningCalls.find(call => call.data.pageIndexes?.includes(7));
+  const composition = "将商品主体偏置在画面右侧，在左侧留出主文案空间。";
+  assert.deepEqual(directionRequest?.data.posterComposition, { 7: composition });
+  assert.ok(saved.promptReview!.pages[7].prompt.includes(composition));
+  assert.ok(!saved.promptReview!.pages[6].prompt.includes(composition));
+  assert.ok(!saved.promptReview!.pages[8].prompt.includes(composition));
+});
+
 test("editorial modules and distinct content forms survive four-page batches and confirmed prompts",async()=>{
  let run=await start(3,8,"WAITING_IDENTITY",false,true,1,true);run=await confirmCard(run);
  assert.equal(run.status,"WAITING_PROMPTS",run.error || "");

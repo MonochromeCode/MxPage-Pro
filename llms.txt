@@ -1,5 +1,7 @@
 # MxPage
 
+- V5 image-model tasks adjust product and copy placement when adjacent detail-page posters use the same layout. Resuming a task blocked by this check reuses the saved strategy and proceeds to direction and prompt review.
+
 - In the single-product workflow missing specifications may be left blank. New narrative plans assign distinct photographic roles to gallery and detail pages and use short shopper-facing copy.
 
 - V5 image-model direction batches align indexes and complete missing pages from the frozen strategy and sourced facts. Resume recovers the former batch index mismatch locally. The workflow displays live stage feedback and flags locally completed pages at prompt review.

@@ -73,6 +73,7 @@ export type V5Checkpoint = {
   stageApprovals?:{strategy?:string;design?:string};
   brief?: ProductBrief; answers: Array<{ id: string; answer: string }>; inputConfirmed?: boolean;
   research?: ResearchSnapshot; strategy?: CreativeStrategy; directions: Record<string, PageDirection>;
+  posterLayouts?: Record<number, keyof typeof import("./strategy").posterLayoutInstructions>;
   planningDirection?: string;
   promptReview?: PromptReview;
   samples: { indexes: number[]; approvedAt?: string; confirmationId?: string; revision: number };

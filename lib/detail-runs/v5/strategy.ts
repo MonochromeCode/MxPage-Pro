@@ -85,7 +85,35 @@ export function evidenceAwareSlots(brief: ProductBrief, hero: number, detail: nu
     return { ...slot, role, originalRole:slot.role, substitutionReason:missing ? `缺少「${missingParts.join("、")}」的依据，只替换这部分为「${replacement}」，保留其余已知内容。场景组合必须有不同情境与对应解释，不证明产品菜单或性能；资料缺口仅在确认界面说明` : "" };
   });
 }
-export function strategyIssues(strategy: CreativeStrategy, brief: ProductBrief, hero: number, detail: number) {
+type StrategyPage = CreativeStrategy["pages"][number];
+
+function isDetailPoster(page?: StrategyPage) {
+  return page?.kind === "DETAIL" && page.visualType === "product";
+}
+
+export const posterLayoutInstructions = {
+  left: "将商品主体偏置在画面左侧，在右侧留出主文案空间。",
+  right: "将商品主体偏置在画面右侧，在左侧留出主文案空间。",
+  bottom: "将商品主体放在画面下方，用上方留白承载主文案。",
+} as const;
+
+export function separateAdjacentProductPosters(strategy: CreativeStrategy) {
+  const layouts: Record<number, keyof typeof posterLayoutInstructions> = {};
+  const alternatives = ["left", "right", "bottom"] as const;
+  for (let index = 1; index < strategy.pages.length; index++) {
+    const previous = strategy.pages[index - 1];
+    const page = strategy.pages[index];
+    if (!isDetailPoster(previous) || !isDetailPoster(page) || previous.layout !== page.layout) continue;
+    const next = strategy.pages[index + 1];
+    const layout = alternatives.find(candidate => candidate !== previous.layout && candidate !== next?.layout);
+    if (!layout) continue;
+    page.layout = layout;
+    layouts[page.index] = layout;
+  }
+  return layouts;
+}
+
+export function strategyIssues(strategy: CreativeStrategy, brief: ProductBrief, hero: number, detail: number, { allowRepeatedPosterLayouts = false } = {}) {
   const issues: string[] = [];
   if (strategy.pages.length !== hero + detail || strategy.pages.filter(p => p.kind === "HERO").length !== hero) issues.push("页面数量不匹配");
   const ids = new Set(brief.facts.map(f => f.id));
@@ -97,7 +125,7 @@ export function strategyIssues(strategy: CreativeStrategy, brief: ProductBrief, 
     questions.add(p.buyerQuestion.trim());
     const previous = strategy.pages[i - 1];
     if (previous && p.role === previous.role && p.layout === previous.layout && p.visualType === previous.visualType) issues.push(`页面 ${i + 1} 重复相邻页面职责及构图`);
-    if (previous && p.kind === "DETAIL" && previous.kind === "DETAIL" && p.visualType === "product" && previous.visualType === "product" && p.layout === previous.layout) issues.push(`页面 ${i + 1} 连续使用相同产品海报构图`);
+    if (!allowRepeatedPosterLayouts && previous && isDetailPoster(p) && isDetailPoster(previous) && p.layout === previous.layout) issues.push(`页面 ${i + 1} 连续使用相同产品海报构图`);
   });
   return issues;
 }

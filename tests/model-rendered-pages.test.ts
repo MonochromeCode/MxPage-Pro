@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 import {brief,strategy,direction} from "./v5-fixtures";
 import {compileModelPrompt,modelDirectionPrompt,modelDesignRules} from "../lib/detail-runs/v5/model-prompts";
 import {pageContentRequirements,pageContentIssues} from "../lib/detail-runs/v5/page-content";
+import {conciseProductObservation} from "../lib/detail-runs/product-observations";
+
+test("generation facts omit image and packaging source prefixes",()=>{
+ assert.equal(conciseProductObservation("外盒标注：净含量 500 mL"),"净含量 500 mL");
+ assert.equal(conciseProductObservation("图片底部标注型号 AB-12"),"型号 AB-12");
+ assert.equal(conciseProductObservation("图片中可见：黑色机身"),"黑色机身");
+});
+
 function modelPage(index:number){const p=direction(index);p.copyBlocks=p.textBlocks.map(({id,role,text,factIds,step})=>({id,role,text,factIds,step}));p.textBlocks=[];p.avoid=["不虚构参数"];return p;}
 test("image model receives full rich copy, source identity and visual system without font coordinates",()=>{
  const s=strategy(),p=modelPage(1),requirement=pageContentRequirements(s)[1];

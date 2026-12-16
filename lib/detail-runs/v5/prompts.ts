@@ -23,7 +23,7 @@ export const designRules = `你是电商整套视觉总监。先形成购买主�
 ${experienceRules}`;
 export const briefPrompt = `${productObservationRules}
 sourceViews逐个对应输入商品assetId，列出实际可见角度(front/side/back/top/perspective/detail/unknown)。多张相同角度不能当成多个视图，包装、局部和风格图不能当成整机侧背视图。重点记录按钮数量与位置、屏幕、盖柄、接口、标识等不可变特征；看不见则记未知，不凭常识补齐。
-识别商品身份与图片可见范围，汇总 facts 并为每项提供唯一 id 和来源 sourceId（仅用已给出的素材 ID 或 description）。图片不能证明不可见材质、容量、功效、续航或内部结构。区分可见事实、使用条件与缺失资料。missingFields 一次最多八项，只询问本套真正影响内容的资料；不要问可从图看出的颜色。描述已经明确某项未知或暂不提供时，不再重复追问，把对应缺口记录在 forbiddenClaims 中并采用替代设计。返回 ProductBrief JSON。`;
+识别商品身份与图片可见范围，汇总 facts 并为每项提供唯一 id 和来源 sourceId（仅用已给出的素材 ID 或 description）。图片不能证明不可见材质、容量、功效、续航或内部结构。区分可见事实、使用条件与缺失资料。描述已经明确某项未知或暂不提供时，把对应限制记录在 forbiddenClaims 中并采用替代设计。返回 ProductBrief JSON。`;
 export const strategyPrompt = `${designRules}\n${copyMethod}
 采用冻结的 productIdentity 与 research.experience。原图高于角色卡，高于样图，高于风格案例。角色卡推导视图仅约束外观，不能加入facts。先确定本行业的色彩光线与疏密节奏，再选择每页模块，并将原图识别部位保留在需要看到商品的画面中。
 返回整套 CreativeStrategy JSON。页面数量和 index/kind 必须严格对应 slots，从0开始。slots 的职责可以通过合并相邻相关知识扩展，但不能更改数量。

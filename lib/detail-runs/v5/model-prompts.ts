@@ -6,7 +6,7 @@ import { pageContentIssues, PageContentError, type PageContentRequirement } from
 import { imageCopyRelations, imageCopySection } from "./image-prompt-copy";
 import { productIntroductionRules } from "./brand-voice";
 import { editorialRules, editorialFrameInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "./editorial";
-import { productObservationRules } from "../product-observations";
+import { conciseProductObservation, productObservationRules } from "../product-observations";
 
 export const MODEL_TEMPLATE_VERSION="commerce-image-layout-v5.4.1";
 export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.includes("本地文字块")).join("\n")+`
@@ -16,7 +16,7 @@ export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.inc
 
 export const modelBriefPrompt=`${productObservationRules}
 识别当前商品，返回ProductBrief。按 sourceIds 的顺序对应实际图片。facts 的 label 只写字段名，value 只写完整事实，sourceId 引用真实支持该事实的商品 assetId 或 description。初步识别仅供参考，回到原图或用户说明复核。记录商品轮廓、颜色、控件数量和位置、标识；看不见的不猜。
-sourceViews逐张列出实际视角front/side/back/top/perspective/detail/unknown。同角度重复图不算多视图，局部和包装不冒充整机侧背面。missingFields最多八项，只问影响本套内容的缺口，已明确未知的不反复询问。`;
+sourceViews逐张列出实际视角front/side/back/top/perspective/detail/unknown。同角度重复图不算多视图，局部和包装不冒充整机侧背面。`;
 
 export const modelStrategyPrompt=`${modelDesignRules}
 按照slots精确返回CreativeStrategy，index从0开始，HERO与DETAIL数量和顺序不变。每页承担不同买家问题，主结论可由多个辅助画面及解释支撑。按重要性合并或拆分，不能截断通用列表。
@@ -108,14 +108,16 @@ export function compileModelPrompt(brief:ProductBrief,strategy:CreativeStrategy,
   if(issues.length)throw new PageContentError(issues);
   const page=strategy.pages[direction.index],v=strategy.visualSystem;
   if(!page || !direction.copyBlocks?.length)throw new Error("缺少本页完整图文方案");
+  const facts = brief.facts.map(fact => `${conciseProductObservation(fact.label)}：${conciseProductObservation(fact.value)}`).join("；");
   return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部已确认文案由图像模型一体完成。
-${identityReferenceInstruction(identity?.sourceAssetIds?.length || 1,identity)}
+${identityReferenceInstruction(undefined,identity)}
+新增文字以「以下文案实际绘入图片」段落为准，商品照片中的原有印字除外。其他段落用于理解产品和导演画面。
 商品身份：${brief.identity}。外观锁定：${brief.visualConstraints.join("；")}。
-已确认事实及使用范围：${brief.facts.map(f=>`${f.label}：${f.value}`).join("；")}。不得扩写成新的产品承诺。
+已确认事实及使用范围：${facts}。不得扩写成新的产品承诺。
 统一视觉母设定：${v.identity}；色板${v.palette.join("、")}；光影${v.lighting}；材质${v.materials}；文字气质${v.typography}；贯穿元素${v.signature}。
 本页问题：${page.buyerQuestion}。主结论：${page.conclusion}。
 主体：${direction.subject}；镜头：${direction.camera}；产品占比：${direction.productScale}；构图：${direction.composition}；场景：${direction.scene}；光线：${direction.lighting}；材质：${direction.materials}。
 辅助画面：${direction.supportingModules.join("；")}。阅读顺序：${direction.readingOrder}。
 ${imageCopyRelations(direction)}${imageCopySection(direction)}保持手机阅读清晰、完整、不遮挡商品关键部位。不要照抄参考图画外文案，不要遗漏解释、参数单位、约数、必要限定或步骤，不做事后文字覆盖层。
-原包装文字与标识保留。禁止改变产品轮廓、颜色、控件数量和位置；不可见结构不画成真实事实。缺资料不凭空编造。禁止项：${[...brief.forbiddenClaims,...direction.avoid].join("；")}。`;
+原包装文字与标识保留。省略商品外的资料出处、识别备注、水印和内部字段名。禁止改变产品轮廓、颜色、控件数量和位置；不可见结构不画成真实事实。缺资料不凭空编造。禁止项：${[...brief.forbiddenClaims,...direction.avoid].join("；")}。`;
 }

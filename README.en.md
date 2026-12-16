@@ -10,11 +10,15 @@
 
 The five-step workflow includes per-page prompt review, a style proof and export. Interrupted storyboards can resume with missing pages, and CloseAI users can save their default image models.
 
+Generation now selects product references per page. Detail pages favor the relevant close-up or view, while generated prompts remove source prefixes such as packaging or image annotations and block internal notes from appearing in the artwork.
+
 Review planned shots side by side, see similar adjacent compositions, and select the page for the first style proof. Prompts use the chosen image language. Batch review groups products by the confirmation they need and links to the next item.
 
 Review and adopt AI suggestions one at a time, with the current and suggested values shown side by side when they conflict. Edit on-image copy directly in the storyboard. Zoom into the style proof alongside an original product photo, check the intended copy, and see how many images approval will generate.
 
 Product recognition checks model numbers, values and units against source photos. Product facts use concise wording and show their sources separately. Open a source photo to zoom in and select small print. The AI reads the selected area and lets you adopt the result. When sources disagree on a field, compare the values and original wording, then pick a value, enter one manually, or skip it.
+
+One-click detail creation asks only about gaps that affect the finished pages. Each field gets one short question. Unreadable fields link to the relevant source image when available, and conflicting values share one card with their sources.
 
 Product facts in progress are saved in the current browser and restored after a refresh. Confirm the facts to use them in planning. Recognition results stay attached to their original crop. After changing the selection, return to the last crop or submit the new one. The five-step workspace pauses progress polling while hidden and syncs when you return.
 
@@ -219,7 +223,7 @@ Yes. Detail tasks accept 0–10 hero images and 0–20 detail images, with at le
 
 Configure an endpoint and your existing API key, discover models, then choose a saved provider and model separately for text, vision, image generation and editing. Each browser remembers its provider choices. Choose the current service to follow future switches. For an existing provider, save its browser key independently of model discovery. Text/vision support automatic Responses, Chat Completions, Anthropic Messages and Gemini compatibility. Images use standard Images, Gemini or documented EvoLink async contracts. A provider's pricing catalog does not prove access for your key. See [compatibility limits](docs/provider-compatibility.md) and the separate [live acceptance scope](docs/provider-live-acceptance.md).
 
-Provider settings list every saved connection. Use Add above the list to create a provider, or Edit on a card to open its settings. Use Delete on a card and confirm to remove its model configuration and the key saved in this browser. Check one provider or all providers to see whether each key can read its model catalog and how many models it returns.
+The Model Settings overview shows the provider, model and browser key status for each task. Add a connection in the Model Services section and expand its catalog to see model capabilities. Run a catalog check for one service or all services. If a key is missing, open its configuration from the service or task card. Default assignments save automatically. Deleting a service requires confirmation and removes its model configuration and the key saved in this browser.
 
 ### Does image translation rerun product planning?
 

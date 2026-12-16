@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ImagePlus, Loader2, LockKeyhole, Save, ScanEye, TextCursorInput, Trash2, WandSparkles, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ImagePlus, Loader2, LockKeyhole, ScanEye, TextCursorInput, Trash2, WandSparkles, type LucideIcon } from "lucide-react";
 
 import {
   browserKeyForProvider, forgetProvider, readActiveCredential, readProviderKeys, readProviderRoutes, storeActiveCredential,
@@ -82,34 +82,34 @@ type GenericModelRecord = ProviderModelRecord | Record<string, any>;
 const modelTypeFields: Array<{
   key: ModelTypeKey;
   label: string;
+  description: string;
   icon: LucideIcon;
   panelClassName: string;
   labelClassName: string;
-  badgeClassName: string;
 }> = [
   {
     key: "text", label: "文本生成模型", icon: TextCursorInput,
+    description: "生成页面规划、标题和文案。",
     panelClassName: "border-blue-200 bg-blue-50/60 dark:border-blue-400/30 dark:bg-blue-400/5",
     labelClassName: "text-blue-800 dark:text-blue-200",
-    badgeClassName: "border-blue-200 bg-blue-100/70 text-blue-800 dark:border-blue-400/25 dark:bg-blue-400/10 dark:text-blue-200",
   },
   {
     key: "vision", label: "图像识别模型", icon: ScanEye,
+    description: "从商品图片提取型号、规格等信息。",
     panelClassName: "border-violet-200 bg-violet-50/60 dark:border-violet-400/30 dark:bg-violet-400/5",
     labelClassName: "text-violet-800 dark:text-violet-200",
-    badgeClassName: "border-violet-200 bg-violet-100/70 text-violet-800 dark:border-violet-400/25 dark:bg-violet-400/10 dark:text-violet-200",
   },
   {
     key: "image_gen", label: "图像生成模型", icon: ImagePlus,
+    description: "生成商品主图和详情图。",
     panelClassName: "border-amber-200 bg-amber-50/60 dark:border-amber-400/30 dark:bg-amber-400/5",
     labelClassName: "text-amber-800 dark:text-amber-200",
-    badgeClassName: "border-amber-200 bg-amber-100/70 text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200",
   },
   {
     key: "image_edit", label: "图像编辑模型", icon: WandSparkles,
+    description: "根据已有图片改图或翻译图中文字。",
     panelClassName: "border-teal-200 bg-teal-50/60 dark:border-teal-400/30 dark:bg-teal-400/5",
     labelClassName: "text-teal-800 dark:text-teal-200",
-    badgeClassName: "border-teal-200 bg-teal-100/70 text-teal-800 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-200",
   },
 ];
 
@@ -281,9 +281,6 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   const [loading, setLoading] = useState<null | "configure" | "refreshModels" | "saveAsNew" | "activate" | "delete">(null);
   const [probe, setProbe] = useState<{ status: "running" | "success" | "error"; message: string; endpoint?: string } | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState("");
-  const models = useMemo<GenericModelRecord[]>(() => selectedProvider
-    ? withCloseAiImageCatalog(selectedProvider.baseUrl, selectedProvider.models)
-    : [], [selectedProvider]);
   const [routes, setRoutes] = useState<ProviderRoutes>(readProviderRoutes);
   const [drafts, setDrafts] = useState<Record<string, DefaultAssignments>>({});
   const defaults = buildDefaults(selectedProvider);
@@ -343,17 +340,6 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   }
 
   type ProviderSubmitValues = ReturnType<typeof currentSubmitValues>;
-
-  const capabilityGroups = useMemo(
-    () =>
-      modelTypeFields
-        .map((field) => ({
-          ...field,
-          models: getModelsForType(models, field.key),
-        }))
-        .filter((group) => group.models.length > 0),
-    [models],
-  );
 
   function saveSettings(provider: ProviderRecord, patch: Partial<DefaultAssignments>) {
     setProbe(null);
@@ -479,7 +465,7 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
     return { discoveredModels, recommendedDefaults };
   }
 
-  async function persistProviderConfig(values: ProviderSubmitValues, overwriteExisting: boolean, discoveredModels = models, recommendedDefaults = defaults) {
+  async function persistProviderConfig(values: ProviderSubmitValues, overwriteExisting: boolean, discoveredModels: GenericModelRecord[], recommendedDefaults: DefaultAssignments) {
     const response = await fetch("/api/providers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -560,21 +546,24 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
       setLoading(null);
     }
   }
-  function saveAssignedDefaults(autoFill = false) {
+  function applyRecommendedDefaults() {
     const changes = new Map<ProviderRecord, Partial<DefaultAssignments>>();
     for (const { key } of modelTypeFields) {
       const owner = ownerFor(key);
       if (!owner) continue;
-      const choices = autoFill ? buildRecommendedDefaults(providerModels(owner)) : drafts[owner.id] ?? buildDefaults(owner);
+      const choices = buildRecommendedDefaults(providerModels(owner));
+      const current = buildDefaults(owner);
       const patch = changes.get(owner) ?? {};
+      if (!getTypeDefaultValue(choices, key)) continue;
       if (key === "image_gen") {
-        patch.heroImageModelId = choices.heroImageModelId;
-        patch.detailImageModelId = choices.detailImageModelId;
-      } else if (key === "image_edit") patch.imageEditModelId = choices.imageEditModelId;
-      else if (key === "text") patch.planningModelId = choices.planningModelId;
-      else patch.analysisModelId = choices.analysisModelId;
-      changes.set(owner, patch);
+        if (choices.heroImageModelId !== current.heroImageModelId) patch.heroImageModelId = choices.heroImageModelId;
+        if (choices.detailImageModelId !== current.detailImageModelId) patch.detailImageModelId = choices.detailImageModelId;
+      } else if (key === "image_edit" && choices.imageEditModelId !== current.imageEditModelId) patch.imageEditModelId = choices.imageEditModelId;
+      else if (key === "text" && choices.planningModelId !== current.planningModelId) patch.planningModelId = choices.planningModelId;
+      else if (key === "vision" && choices.analysisModelId !== current.analysisModelId) patch.analysisModelId = choices.analysisModelId;
+      if (Object.keys(patch).length) changes.set(owner, patch);
     }
+    if (!changes.size) setSaveStatus("没有需要更改的推荐模型");
     for (const [owner, patch] of changes) saveSettings(owner, patch);
   }
 
@@ -583,6 +572,49 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
   return (
     <>
     <div className="grid grid-cols-1 gap-6">
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle>当前生效配置</CardTitle>
+              <CardDescription>新任务使用这里已保存的默认模型。</CardDescription>
+            </div>
+            {activeProvider ? <Badge variant="success">当前服务：{activeProvider.name}</Badge> : null}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {providers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">先添加一个模型服务，再选择各项任务使用的模型。</div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {modelTypeFields.map(field => {
+                const owner = ownerFor(field.key);
+                const saved = buildDefaults(owner);
+                const modelId = getTypeDefaultValue(saved, field.key);
+                const model = owner?.models.find(item => item.modelId === modelId);
+                const split = field.key === "image_gen" && saved.heroImageModelId !== saved.detailImageModelId;
+                const missingKey = owner && !browserKeyForProvider(owner);
+                const configured = Boolean(modelId && !missingKey);
+                const Icon = field.icon;
+                return (
+                  <a key={field.key} href={`#assignment-${field.key}`} className="block min-w-0 rounded-2xl border bg-muted/30 p-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <div className={cn("flex items-center gap-2 text-sm font-medium", field.labelClassName)}>
+                      <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                      {field.label.replace("模型", "")}
+                    </div>
+                    <p className="mt-3 break-all text-sm font-medium">
+                      {split ? `主图 ${saved.heroImageModelId || "未选择"} · 详情图 ${saved.detailImageModelId || "未选择"}` : model?.label || modelId || "未选择"}
+                    </p>
+                    <p className="mt-1 break-all text-xs text-muted-foreground">{owner?.name || "未分配服务"}</p>
+                    <Badge className="mt-3" variant={configured ? "outline" : "warning"}>{missingKey ? "缺少密钥" : configured ? "已配置" : "待配置"}</Badge>
+                  </a>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>模型服务连接</CardTitle>
@@ -601,53 +633,70 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
 
           <ProviderList providers={providers} disabled={loading !== null}
             onSelect={id => { const provider = providers.find(item => item.id === id); if (provider) openEditor(provider); }}
-            onAdd={() => openEditor(null)} onDelete={setDeleteTargetId} />
+            onAdd={() => openEditor(null)} onDelete={setDeleteTargetId}
+            modelTags={model => modelTypeFields.filter(field => canUseForModelType(model, field.key)).map(field => field.label.replace("模型", ""))} />
+        </CardContent>
+      </Card>
 
-          {providers.length > 0 ? (
-            <div className="space-y-4 rounded-3xl bg-muted/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-medium">默认模型类型分配</h3>
-                  <Badge>{providers.length} 个提供商</Badge>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span role="status" className="text-xs text-muted-foreground">{saveStatus}</span>
-                  <Button type="button" variant="outline" size="sm" disabled={loading !== null} onClick={() => { setProbe(null); saveAssignedDefaults(true); }}>按 GPT 优先自动填充</Button>
-                  <Button type="button" size="sm" className="gap-2" disabled={loading !== null || savingDefaults} aria-busy={savingDefaults} onClick={() => saveAssignedDefaults()}>
-                    {savingDefaults ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Save aria-hidden="true" className="h-4 w-4" />}
-                    保存模型分配
-                  </Button>
-                </div>
-              </div>
-
+      {providers.length > 0 && (
+        <Card>
+          <CardHeader className="flex-row flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <CardTitle>默认任务分配</CardTitle>
+              <CardDescription>先选服务，再选模型。每次选择都会自动保存。</CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span role="status" className="text-xs text-muted-foreground">{saveStatus}</span>
+              <Button type="button" variant="outline" size="sm" disabled={loading !== null || savingDefaults} onClick={applyRecommendedDefaults}>应用 GPT 优先推荐</Button>
+            </div>
+          </CardHeader>
+          <CardContent>
               <div className="grid gap-4 md:grid-cols-2">
                 {modelTypeFields.map((field) => {
                   const owner = ownerFor(field.key);
                   const defaults = (owner && drafts[owner.id]) ?? buildDefaults(owner);
                   const options = getModelsForType(providerModels(owner), field.key);
                   const selectedValue = getTypeDefaultValue(defaults, field.key);
+                  const missingKey = owner && !browserKeyForProvider(owner);
                   const Icon = field.icon;
                   return (
-                    <div key={field.key} className={cn("min-w-0 space-y-3 rounded-2xl border p-4", field.panelClassName)}>
-                      <Label htmlFor={`default-model-${field.key}`} className={cn("flex items-center gap-2", field.labelClassName)}>
+                    <div id={`assignment-${field.key}`} key={field.key} className={cn("min-w-0 scroll-mt-4 space-y-3 rounded-2xl border p-4", field.panelClassName)}>
+                      <h4 className={cn("flex items-center gap-2 text-sm font-medium", field.labelClassName)}>
                         <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
                         {field.label}
-                      </Label>
-                      <Label htmlFor={`default-provider-${field.key}`} className="text-xs text-muted-foreground">模型提供商</Label>
+                      </h4>
+                      <p className="text-xs leading-5 text-muted-foreground">{field.description}</p>
+                      <div className="grid gap-3 xl:grid-cols-2">
+                      <div className="min-w-0 space-y-1.5">
+                      <Label htmlFor={`default-provider-${field.key}`} className="text-xs text-muted-foreground">服务</Label>
                       <Select id={`default-provider-${field.key}`} aria-label={`${field.label}提供商`}
                         value={routes[field.key] || ""} disabled={loading !== null}
                         onValueChange={id => changeOwner(field.key, id)}>
-                        <option value="">跟随当前服务（{activeProvider?.name}）</option>
+                        <option value="">跟随当前服务（{activeProvider?.name || "未设置"}）</option>
                         {!owner && routes[field.key] && <option value={routes[field.key]}>提供商已删除，请重新选择</option>}
-                        {providers.map(item => <option key={item.id} value={item.id}>{item.name} / {item.baseUrl}</option>)}
+                        {providers.map(item => <option key={item.id} value={item.id}>
+                          {providers.some(other => other.id !== item.id && other.name === item.name) ? `${item.name} / ${item.baseUrl}` : item.name}
+                        </option>)}
                       </Select>
-                      {owner && <p className="text-xs text-muted-foreground">{browserKeyForProvider(owner) ? "当前浏览器已保存此服务密钥" : "当前浏览器缺少此服务密钥"}</p>}
-                      <Select id={`default-model-${field.key}`} aria-label={field.label} value={selectedValue} disabled={loading !== null || options.length === 0} onValueChange={(value) => { changeDefault(field.key, value); }}>
+                      </div>
+                      <div className="min-w-0 space-y-1.5">
+                      <Label htmlFor={`default-model-${field.key}`} className="text-xs text-muted-foreground">模型</Label>
+                      <Select id={`default-model-${field.key}`} aria-label={field.label} value={selectedValue} disabled={loading !== null || (options.length === 0 && !selectedValue)} onValueChange={(value) => { changeDefault(field.key, value); }}>
                         <option value="">{options.length === 0 ? "暂无此类型模型" : "未选择"}</option>
+                        {selectedValue && !options.some(model => model.modelId === selectedValue) && <option value={selectedValue} disabled>{selectedValue} · 已保存</option>}
                         {options.map((model) => (
                           <option key={`${field.key}-${model.modelId}`} value={model.modelId}>{model.label}{model.capabilities?.__closeAiCatalogOnly ? " · CloseAI 广场（密钥未列出）" : ""}</option>
                         ))}
                       </Select>
+                      </div>
+                      </div>
+                      {missingKey && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
+                          <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                          <span>当前浏览器缺少此服务的密钥</span>
+                          <button type="button" aria-haspopup="dialog" className="font-medium underline underline-offset-2" disabled={loading !== null} onClick={() => openEditor(owner)}>配置密钥</button>
+                        </div>
+                      )}
                       {field.key === "image_gen" && defaults.heroImageModelId !== defaults.detailImageModelId && (
                         <div className="space-y-2 text-xs leading-5">
                           <p>当前主图模型：{defaults.heroImageModelId || "未选择"}；详情图模型：{defaults.detailImageModelId || "未选择"}。此服务保留了不同的默认值。</p>
@@ -658,47 +707,9 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
                   );
                 })}
               </div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>模型能力分组</CardTitle>
-          <CardDescription>按功能类型聚合模型。默认排序优先 GPT 文本模型和 GPT Image 系列。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {models.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-border p-6 text-sm text-muted-foreground">先发现模型，系统会按能力类型展示可用模型。</div>
-          ) : (
-            <div className="grid gap-4">
-              {capabilityGroups.map((group) => {
-                const visibleModels = group.models.slice(0, 18);
-                const hiddenCount = Math.max(0, group.models.length - visibleModels.length);
-                const Icon = group.icon;
-                return (
-                  <div key={group.key} className={cn("min-w-0 rounded-3xl border p-4", group.panelClassName)}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className={cn("flex items-center gap-2 font-medium", group.labelClassName)}>
-                        <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                        {group.label}
-                      </h3>
-                      <Badge variant="outline" className={group.badgeClassName}>{group.models.length} 个模型</Badge>
-                    </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {visibleModels.map((model) => (
-                        <Badge key={`${group.key}-${model.modelId}`} variant="outline" className={cn("max-w-full truncate", group.badgeClassName)}>{model.label}{model.capabilities?.__closeAiCatalogOnly && " · CloseAI 广场"}</Badge>
-                      ))}
-                      {hiddenCount > 0 ? <Badge className={group.badgeClassName}>+ {hiddenCount} 个</Badge> : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
     </div>
     <Dialog.Root open={editor !== null} onOpenChange={open => { if (!open && !loading) setEditor(null); }}>
       <Dialog.Portal>

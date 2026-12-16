@@ -20,6 +20,7 @@ import { newWaitingStatuses } from "./v5/flow";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirements, editorialPlanIssues } from "./v5/editorial";
 import { readEditableImageDirection } from "./v5/image-prompt-copy";
 import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegionSchema } from "./v5/source-review";
+import { missingFieldLabel } from "./v5/recognition-gaps";
 
 const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
 export type V5Action = "answers" | "suggestions" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
@@ -58,6 +59,7 @@ export async function createV5DetailRun(projectId: string, raw: unknown, credent
   const cp: V5Checkpoint = { workflowVersion: 5, version: V5_VERSION, productIdentity:{version:PRODUCT_IDENTITY_VERSION,revision:0,sourceViews:[]},stageApprovals:{}, pageContentVersion: PAGE_CONTENT_VERSION, libraryVersions: { research:RESEARCH_VERSION,template:TEMPLATE_VERSION,categoryProfile:CATEGORY_PROFILE_VERSION }, sourceAssets:{product:sources.product.map(a=>a.id),style:sources.style.map(a=>a.id)}, stage: "BRIEF", revision: 0, answers: [], directions: {}, samples: { indexes: [], revision: 0 }, images: [], requests: {}, attempts: {}, retryAuthorized: [], requestTimings: {} };
   cp.interactionMode="simple";
   cp.renderMode="image-model";
+  cp.imageReferencePolicy = "page-specific";
   cp.libraryVersions!.template=NARRATIVE_TEMPLATE_VERSION;
   cp.libraryVersions!.retailComposition=3;
   const run = await prisma.$transaction(async tx => {
@@ -138,7 +140,8 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
       cp.brief.facts.push({ id: `source-${key}`, label: conflict.label, value: choice.value, use: conflict.use, sourceId: hasSource ? choice.sourceId! : userSource });
     }
     for (const answer of answers) if (!/^(未知|不清楚|不确定|跳过|按现有)/.test(answer.answer.trim())) {
-      const label = cp.brief.missingFields.find(f=>f.id===answer.id)?.question || answer.id;
+      const field = originalBrief?.missingFields.find(item => item.id === answer.id);
+      const label = field ? missingFieldLabel(field) : answer.id;
       const sourceAllowed = answer.sourceId && (
         cp.supplemental?.result?.answers.some(item => item.id === answer.id && item.answer.trim() === answer.answer.trim() && item.sourceIds.includes(answer.sourceId!)) ||
         readValue("answer", answer.id, answer.answer.trim(), answer.sourceId)
@@ -158,7 +161,7 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     if (run.status !== "WAITING_INPUT" || cp.inputConfirmed || !cp.brief || data.revision !== cp.revision) throw new PromptReviewConflict("资料版本已变化");
     const assets = await prisma.productAsset.findMany({ where: { projectId }, orderBy: [{ isMain: "desc" }, { sortOrder: "asc" }] });
     if (!workflowReferenceAssets(assets).product.some(asset => asset.id === data.assetId)) throw new Error("请选择本作品的商品资料图");
-    if (data.field.kind === "answer" && !cp.brief.missingFields.some(field => field.id === data.field.id && field.question === data.field.label)) throw new Error("待补充字段已变化");
+    if (data.field.kind === "answer" && !cp.brief.missingFields.some(field => field.id === data.field.id && missingFieldLabel(field) === data.field.label)) throw new Error("待补充字段已变化");
     if (cp.sourceReading?.result?.value) (cp.pastSourceReadings ??= []).push(cp.sourceReading);
     cp.revision++;
     cp.sourceReading = { revision: cp.revision, assetId: data.assetId, region: data.region, field: data.field };

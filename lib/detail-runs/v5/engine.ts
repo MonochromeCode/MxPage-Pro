@@ -15,7 +15,7 @@ import { claimRunLease, RunHalted } from "../run-lease";
 import { invokeStructured } from "../structured-model";
 import type { DetailRunInput } from "../contracts";
 import { briefSchema, factSchema, directionSchema, copyBlockSchema, textBlockSchema, pageSchema, strategySchema, type PageDirection, type V5Checkpoint } from "./contracts";
-import { generationStyleIds } from "./references";
+import { generationStyleIds, pageProductReferenceIds } from "./references";
 import { briefPrompt, strategyPrompt, directionPrompt, compilePrompt } from "./prompts";
 import { evidenceAwareSlots, posterLayoutInstructions, resolveCategory, sampleIndexes, separateAdjacentProductPosters, strategyIssues } from "./strategy";
 import { retrieveResearch, retrievePlanningResearch, narrativeResearchInput } from "./research";
@@ -24,13 +24,14 @@ import { alignBatch, completeImageDirection, readDirectionBatch } from "./direct
 import { legacyBatchMismatch } from "./flow";
 import { PageContentError, pageContentRequirements, pageContentRules, pageCopy } from "./page-content";
 import { compileModelPrompt, modelBriefPrompt, modelStrategyPrompt, modelDirectionPrompt, MODEL_TEMPLATE_VERSION, modelDesignRules, brandBriefPrompt, brandStrategyPrompt, brandDirectionPrompt, compileBrandModelPrompt } from "./model-prompts";
-import { BRAND_TEMPLATE_VERSION, productIntroductionBrief, productIntroductionResearch, productIntroductionRules } from "./brand-voice";
+import { affirmativeFactValue, BRAND_TEMPLATE_VERSION, productIntroductionBrief, productIntroductionResearch, productIntroductionRules } from "./brand-voice";
 import { identityCardPrompt, identityReferenceInstruction, needsThreeViewCard, normalizeSourceViews } from "./product-identity";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialPlanningContext, editorialRequirements, editorialPlanIssues, editorialRules, previousDirectionContext, editorialStyleInstruction, editorialBatchPages, editorialIdentityObservationRules } from "./editorial";
 import { editorialBriefPrompt, editorialStrategyPrompt, editorialDirectionPrompt, compileEditorialModelPrompt, narrativeStrategyPrompt, narrativeDirectionPrompt, compileNarrativeModelPrompt } from "./model-prompts";
 import { retailCompositionRules, retailShotGuides } from "./model-prompts";
 import { conciseProductObservation, productObservationRules } from "../product-observations";
 import { matchesConflictFact, normalizeSourceConflicts, sourceConflictSchema, sourceReadingSchema, type SourceConflict } from "./source-review";
+import { prepareRecognitionGaps, recognitionGapRules, recognitionGapSchema, recognitionFieldKey } from "./recognition-gaps";
 
 export const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 export const v5Workers = (globalThis as typeof globalThis & { detailV5Workers?: Set<string> }).detailV5Workers ??= new Set();
@@ -54,9 +55,11 @@ const conflictOutput = { conflicts: z.array(sourceConflictSchema).max(30) };
 const withConflictArray = (raw: unknown) => raw && typeof raw === "object" && !("conflicts" in raw) ? { ...raw, conflicts: [] } : raw;
 function resolveConflicts(conflicts: SourceConflict[], brief: NonNullable<V5Checkpoint["brief"]>, allowed: Set<string>) {
   return normalizeSourceConflicts(conflicts.map(conflict => {
-    const fact = brief.facts.find(fact => matchesConflictFact(conflict, fact));
-    const fieldId = brief.missingFields.find(field => field.id === conflict.fieldId)?.id ?? fact?.id ?? null;
-    return { ...conflict, label: conciseProductObservation(conflict.label) || conflict.label, fieldId,
+    const label = conciseProductObservation(conflict.label) || conflict.label;
+    const fact = brief.facts.find(fact => matchesConflictFact({ ...conflict, label }, fact));
+    const field = brief.missingFields.find(field => field.id === conflict.fieldId) ??
+      brief.missingFields.find(field => field.label && recognitionFieldKey(field.label) === recognitionFieldKey(label));
+    return { ...conflict, label: field?.label ?? label, fieldId: field?.id ?? fact?.id ?? null,
       options: conflict.options.map(option => ({ ...option, value: conciseProductObservation(option.value) })).filter(option => option.value) };
   }), allowed);
 }
@@ -138,7 +141,15 @@ export async function executeV5(runId: string) {
     const designPrompt=narrative?narrativeDirectionPrompt:editorial?editorialDirectionPrompt:brandVoice?brandDirectionPrompt:modelRendered?modelDirectionPrompt:directionPrompt;
     const preflight=async(d:PageDirection,kind:"HERO"|"DETAIL")=>{if(!modelRendered)await preflightLayout(d,kind);};
     let productImages: Promise<string[]> | undefined, styleImages: Promise<string[]> | undefined;
-    const products = () => productImages ??= Promise.all(references.product.map(a => assetImage(a.id, projectId)));
+    const productImageCache = new Map<string, Promise<string>>();
+    const productImage = (id: string) => {
+      const cached = productImageCache.get(id);
+      if (cached) return cached;
+      const image = assetImage(id, projectId).catch(error => { productImageCache.delete(id); throw error; });
+      productImageCache.set(id, image);
+      return image;
+    };
+    const products = () => productImages ??= Promise.all(references.product.map(a => productImage(a.id)));
     const styles = () => styleImages ??= Promise.all(references.style.map(a => assetImage(a.id, projectId)));
     const persistAsset = (data: Prisma.ProductAssetUncheckedCreateInput) => lease.transaction(tx => tx.productAsset.create({ data }), true);
     // Planning/recovery and local composition do not substitute discovered models.
@@ -162,17 +173,27 @@ export async function executeV5(runId: string) {
     };
     if (!cp.brief) {
       await persist("BRIEF");
-      const validSources = new Set(["description", ...references.product.map(a=>a.id)]);
-      const schema = cp.productIdentity ? briefSchema.required({sourceViews:true}) : briefSchema.omit({sourceViews:true});
+      const imageIds = references.product.map(asset => asset.id);
+      const validSources = new Set(["description", ...imageIds]);
+      const recognitionSchema = briefSchema.extend({ missingFields: z.array(recognitionGapSchema).max(8), ...conflictOutput });
+      const schema = cp.productIdentity ? recognitionSchema.required({sourceViews:true}) : recognitionSchema.omit({sourceViews:true});
       const prompt = editorial?editorialBriefPrompt:brandVoice?brandBriefPrompt:modelRendered?modelBriefPrompt:briefPrompt;
-      await request("BRIEF", id => text(schema.extend(conflictOutput), `${prompt}\n${conflictRules}`, { name: project.name, description: project.description, instruction: input.instruction, language: input.language, recognized: snapshot?.creationBrief, sourceIds: references.product.map(a=>a.id), counts: { hero: input.heroCount, detail: input.detailCount } }, id, "v5_brief", withConflictArray), ({ conflicts, ...value }) => {
+      await request("BRIEF", id => text(schema, `${prompt}\n${recognitionGapRules}\n${conflictRules}`, { name: project.name, description: project.description, instruction: input.instruction, language: input.language, recognized: snapshot?.creationBrief, sourceIds: imageIds, counts: { hero: input.heroCount, detail: input.detailCount } }, id, "v5_brief", withConflictArray), ({ conflicts, missingFields, ...value }) => {
+        const { fields, aliases } = prepareRecognitionGaps(missingFields, new Set(imageIds));
         cp.brief = {
           ...value,
           identity: conciseProductObservation(value.identity) || value.identity,
           category: resolveCategory(snapshot?.category, value.category || snapshot?.creationBrief?.category, project.name),
           facts: value.facts.filter(fact => validSources.has(fact.sourceId)).map(conciseFact),
+          missingFields: fields,
         };
-        cp.sourceConflicts = resolveConflicts(conflicts, cp.brief, validSources);
+        cp.sourceConflicts = resolveConflicts(conflicts.map(conflict => ({
+          ...conflict, fieldId: conflict.fieldId ? aliases.get(conflict.fieldId) ?? conflict.fieldId : null,
+        })), cp.brief, validSources);
+        const knownLabels = new Set(cp.brief.facts.filter(fact => affirmativeFactValue(fact.value).trim())
+          .map(fact => recognitionFieldKey(fact.label)));
+        cp.brief.missingFields = fields.filter(field => !knownLabels.has(recognitionFieldKey(field.label)) ||
+          cp.sourceConflicts!.some(conflict => conflict.fieldId === field.id));
       });
     }
     if (!cp.inputConfirmed) {
@@ -383,16 +404,26 @@ export async function executeV5(runId: string) {
       cp.promptReview!.revision++;cp.samples.revision++;cp.samples.approvedAt=undefined;cp.samples.confirmationId=undefined;
       feedback.appliedAt=new Date().toISOString();await persist();
     }
+    let endpointError: V5Checkpoint["lastError"];
     const renderOne = async (progress: V5Checkpoint["images"][number]) => {
       if (progress.assetId) return;
       await lease.assertActive();
       const key = `GENERATE:${progress.sectionId}:${progress.correctionCount}`;
       const prompt = cp.promptReview!.pages.find(p=>p.sectionId===progress.sectionId)!.prompt;
+      const page = strategy.pages[progress.index];
+      const direction = cp.directions[progress.index];
+      const card = cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? cp.productIdentity : undefined;
+      const cardIds = card?.assetId ? [card.assetId] : [];
+      const productIds = references.product.map(asset => asset.id);
+      const pageProductIds = cp.imageReferencePolicy === "page-specific"
+        ? pageProductReferenceIds(productIds, cp.productIdentity?.sourceViews ?? [], page, direction, brief.facts)
+        : productIds;
       try {
         // A crash after asset persistence is recoverable without re-dispatching the provider.
         const prior = project.assets.find(a=> { const m = a.metadata as Record<string,unknown> | null; return m?.runId===runId && m?.requestKey===key && m?.purpose==="render_source"; });
         if (!progress.rawAssetId && prior) {
           progress.rawAssetId = prior.id;
+          progress.referenceAssetIds = [...pageProductIds, ...cardIds];
           if (cp.requests[key]) cp.requests[key].state = "completed";
           await persist();
         }
@@ -402,16 +433,16 @@ export async function executeV5(runId: string) {
           await request(key, async id => {
             const approvedStyle = cp.samples.approvedAt ? cp.images.find(i=>cp.samples.indexes.includes(i.index) && i.rawAssetId)?.rawAssetId : undefined;
             const styleIds = generationStyleIds(cp.productIdentity ? {...cp.directions[progress.index],referencePolicy:"product-and-approved-sample"} : cp.directions[progress.index], references.style.map(a=>a.id), approvedStyle);
-            const cardIds=cp.productIdentity?.approvedAt && cp.productIdentity.assetId?[cp.productIdentity.assetId]:[];
             const settings = input.imageSettings;
-            const source = cp.requests[key].resultSource ?? await (await imageProvider()).adapter.generateImageOnce({ model: strategy.pages[progress.index].kind === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, prompt: `${prompt}\n${identityReferenceInstruction(references.product.length,cp.productIdentity,Boolean(approvedStyle))}${approvedStyle && editorial ? `\n${editorialStyleInstruction}` : approvedStyle && modelRendered ? "\n已确认风格图决定整套色彩、光线、图文层级与视觉节奏；与旧方案风格描述冲突时沿用已确认风格。保持本页独立内容与文案，不复制样图标题，不改变商品事实。" : ""}`, quality: input.quality, background: settings.background, outputFormat: settings.outputFormat, outputCompression: settings.outputCompression, moderation: settings.moderation, ...(settings.size !== "auto" ? { size: settings.size } : { aspectRatio: strategy.pages[progress.index].kind === "HERO" ? "1:1" : "3:4" }), referenceImages: [...await products(), ...await Promise.all([...cardIds,...styleIds].map(id=>assetImage(id,projectId)))], timeoutMs: 180000, monitor: { projectId, runId, sectionId: progress.sectionId, operation: "v5_image_generation" }, upstreamTask: cp.requests[key].upstreamTask, onUpstreamTask: async task => { cp.requests[key].upstreamTask = task; await persist(); }, beforeSubmit: () => markImageSubmission(key) });
+            const upstreamTask = cp.requests[key].upstreamTask;
+            const source = cp.requests[key].resultSource ?? await (await imageProvider()).adapter.generateImageOnce({ model: page.kind === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, prompt: `${prompt}\n${identityReferenceInstruction(pageProductIds.length,card,Boolean(approvedStyle))}${approvedStyle && editorial ? `\n${editorialStyleInstruction}` : approvedStyle && modelRendered ? "\n已确认风格图决定整套色彩、光线、图文层级与视觉节奏；与旧方案风格描述冲突时沿用已确认风格。保持本页独立内容与文案，不复制样图标题，不改变商品事实。" : ""}`, quality: input.quality, background: settings.background, outputFormat: settings.outputFormat, outputCompression: settings.outputCompression, moderation: settings.moderation, ...(settings.size !== "auto" ? { size: settings.size } : { aspectRatio: page.kind === "HERO" ? "1:1" : "3:4" }), referenceImages: upstreamTask ? [] : await Promise.all([...pageProductIds,...cardIds,...styleIds].map(productImage)), timeoutMs: 180000, monitor: { projectId, runId, sectionId: progress.sectionId, operation: "v5_image_generation" }, upstreamTask, onUpstreamTask: async task => { cp.requests[key].upstreamTask = task; await persist(); }, beforeSubmit: () => markImageSubmission(key) });
             if (source.url) { cp.requests[key].resultSource = { url: source.url }; await persist(); }
-            return saveGeneratedImage({ projectId, sectionId: progress.sectionId, prompt, source, persistAsset, metadata: { workflowVersion: 5, runId, requestId: id, requestKey: key, purpose: "render_source", model: strategy.pages[progress.index].kind === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, quality: input.quality, revision: cp.revision, productReferenceIds: references.product.map(a=>a.id), identityCardIds:cardIds, styleReferenceIds: styleIds } });
-          }, asset => { progress.rawAssetId = asset.id; progress.referenceAssetIds = [...references.product.map(a=>a.id),...(cp.productIdentity?.assetId?[cp.productIdentity.assetId]:[])]; });
+            return saveGeneratedImage({ projectId, sectionId: progress.sectionId, prompt, source, persistAsset, metadata: { workflowVersion: 5, runId, requestId: id, requestKey: key, purpose: "render_source", model: page.kind === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, quality: input.quality, revision: cp.revision, productReferenceIds: pageProductIds, identityCardIds:cardIds, styleReferenceIds: styleIds } });
+          }, asset => { progress.rawAssetId = asset.id; progress.referenceAssetIds = [...pageProductIds, ...cardIds]; });
         }
         await persist(modelRendered?"SAVE_IMAGE":"TYPESET");
         const rawAsset = await prisma.productAsset.findFirstOrThrow({ where: { id: progress.rawAssetId, projectId } });
-        const direction = cp.directions[progress.index], hash = renderKey(rawAsset.id, direction);
+        const hash = renderKey(rawAsset.id, direction);
         let final = modelRendered?rawAsset:project.assets.find(a=>(a.metadata as Record<string,unknown> | null)?.renderKey===hash && a.sectionId===progress.sectionId);
         if (!final) {
           const output = await renderPage(await readStorageFile(rawAsset.filePath), direction);
@@ -433,13 +464,19 @@ export async function executeV5(runId: string) {
         const unsubmitted = cp.requests[key]?.state === "unsubmitted";
         progress.state = progress.rawAssetId || unsubmitted ? "pending" : "uncertain";
         progress.error = requestErrorMessage(error, unsubmitted ? "图片准备失败，尚未提交生图。请点击继续当前步骤。" : undefined);
-        const downloadFailed = (error as { code?: string })?.code === "IMAGE_DOWNLOAD_FAILED";
+        const code = (error as { code?: string })?.code;
+        const downloadFailed = code === "IMAGE_DOWNLOAD_FAILED";
+        if (code === "IMAGE_ENDPOINT_UNAVAILABLE") endpointError = { stage: "GENERATE", code, message: progress.error, retryable: false };
         cp.lastError = { stage: progress.rawAssetId ? "TYPESET" : "GENERATE", code: progress.rawAssetId ? "LOCAL_RENDER_FAILED" : unsubmitted ? "IMAGE_PREPARATION_FAILED" : downloadFailed ? "IMAGE_DOWNLOAD_FAILED" : "REQUEST_UNCERTAIN", message: progress.error, retryable: Boolean(progress.rawAssetId) || unsubmitted || downloadFailed };
         await persist();
       }
     };
     if (!cp.samples.approvedAt) {
-      for (const index of cp.samples.indexes) await renderOne(cp.images.find(i=>i.index===index)!);
+      for (const index of cp.samples.indexes) {
+        await renderOne(cp.images.find(i=>i.index===index)!);
+        if (endpointError) break;
+      }
+      if (endpointError) { cp.lastError = endpointError; await finish("PARTIAL", "生图接口不可用，已暂停后续生图"); return; }
       if (!cp.samples.indexes.every(index=>cp.images.find(i=>i.index===index)?.assetId)) { await finish("PARTIAL", "样图尚未完整，成功结果已保留"); return; }
       cp.recoverImagesOnly = false;
       await finish("WAITING_SAMPLE_APPROVAL", cp.samples.indexes.length===1 ? "请确认风格图的商品、内容和视觉方向" : "请确认样图的商品、内容和视觉方向"); return;
@@ -449,6 +486,7 @@ export async function executeV5(runId: string) {
       await lease.assertActive();
       const results = await Promise.allSettled(rest.slice(i, i+2).map(renderOne));
       const failure = results.find(r=>r.status==="rejected"); if (failure?.status==="rejected") throw failure.reason;
+      if (endpointError) { cp.lastError = endpointError; await finish("PARTIAL", "生图接口不可用，已暂停后续生图"); return; }
     }
     cp.recoverImagesOnly = false;
     const complete = cp.images.every(i=>i.assetId);

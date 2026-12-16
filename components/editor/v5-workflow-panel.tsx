@@ -8,6 +8,7 @@ import { factSchema, type PageDirection, type ProductBrief, type V5FlowCheckpoin
 import type { ProductionStage } from "@/lib/detail-runs/v5/flow";
 import { sourceViewSchema, viewNames } from "@/lib/detail-runs/v5/product-identity";
 import { matchesConflictFact, sourceConflictKey, type SourceField, type SourceReading } from "@/lib/detail-runs/v5/source-review";
+import { conflictQuestion, missingFieldLabel } from "@/lib/detail-runs/v5/recognition-gaps";
 import { SourceReadingDialog, type SourcePhoto } from "./source-reading-dialog";
 import type { ReactNode } from "react";
 
@@ -122,8 +123,8 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
   };
   const chooseConflict = (key: string, value: string, sourceId?: string) =>
     setConflictChoices(previous => ({ ...previous, [key]: { value, sourceId } }));
-  const answerField = (field: { id: string; question: string }): SourceField =>
-    ({ kind: "answer", id: field.id, label: field.question, use: "specification" });
+  const answerField = (field: ProductBrief["missingFields"][number]): SourceField =>
+    ({ kind: "answer", id: field.id, label: missingFieldLabel(field), use: "specification" });
   const adoptReading = (item: SourceReading) => {
     if (!item.result?.value) return;
     const value = item.result.value;
@@ -172,7 +173,7 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
           const editedFact = brief.facts.find(fact => fact.sourceId === "manual" && matchesConflictFact(conflict, fact));
           const current = (conflict.fieldId ? answers[conflict.fieldId] : undefined) ?? editedFact?.value;
           return <article key={key} className="space-y-3 border-t pt-3">
-            <h4 className="text-sm font-medium">{conflict.label}</h4>
+            <h4 className="break-words text-sm font-medium">{conflictQuestion(conflict)}</h4>
             <div className="grid gap-2 sm:grid-cols-2">
               {conflict.options.map(option => <div key={JSON.stringify([option.sourceId, option.value])} className="space-y-2 rounded-md bg-muted p-3 text-sm">
                 <p className="break-words font-medium">{option.value}</p>
@@ -237,7 +238,10 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
             onChange={event => reviseAnswer(field.id, event.target.value)}
             placeholder={simple ? "选填，留空时按现有资料设计" : "可填写资料，或写：未知，按现有资料设计"} rows={2}/>
         </label>
-        {photos.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => setSourceTarget({ field: answerField(field), assetId: answerSources[field.id] !== "description" ? answerSources[field.id] : undefined })}>选图复读</Button>}
+        {photos.length > 0 && <Button type="button" size="sm" variant="ghost" onClick={() => {
+          const assetId = field.sourceId ?? answerSources[field.id];
+          setSourceTarget({ field: answerField(field), assetId: assetId === "description" ? undefined : assetId });
+        }}>{field.sourceId ? "查看原图" : "选图复读"}</Button>}
       </div>)}
       {cp.productIdentity && <fieldset className="space-y-3 rounded-lg border p-4"><legend>核对原图的实际视角</legend><p className="text-sm text-muted-foreground">同角度多张照片仍算单视图；局部特写不算新的整机视角。单视图先生成三视图角色卡。</p>{(cp.sourceAssets?.product || []).map((assetId,i)=><div key={assetId} className="flex flex-wrap gap-3 text-sm"><span>原图 {i+1}</span>{Object.entries(viewNames).map(([value,label])=><label key={value} className="flex items-center gap-1"><input type="checkbox" checked={brief.sourceViews?.find(v=>v.assetId===assetId)?.views.includes(value as keyof typeof viewNames) || false} onChange={e=>{const current=brief.sourceViews?.find(v=>v.assetId===assetId)?.views || [];const views=e.target.checked?[...current,value as keyof typeof viewNames]:current.filter(v=>v!==value);setBrief({...brief,sourceViews:[...(brief.sourceViews || []).filter(v=>v.assetId!==assetId),{assetId,views:views.length?views:["unknown"]}]});}}/>{label}</label>)}</div>)}</fieldset>}
       {simple && <p className="text-sm text-muted-foreground">确认后制作多视图与整套提示词；单视图会先调用图像模型制作角色卡。详情页风格图和整套图片分别等待后续确认。</p>}

@@ -6,13 +6,18 @@ import type { RequestTiming } from "../timing";
 import { sourceViewSchema, type ProductIdentity } from "./product-identity";
 import { editorialSchema } from "./editorial";
 import type { SourceConflict, SourceReading } from "./source-review";
+import { recognitionGapSchema } from "./recognition-gaps";
 
 export const V5_VERSION = "detail-creative-v5.4";
 export const factSchema = z.object({ id: z.string(), label: z.string(), value: z.string(), sourceId: z.string(), use: z.enum(["appearance", "specification", "operation", "contents", "principle"]) });
 export const briefSchema = z.object({
   identity: z.string().min(1), category: z.string(), subcategory: z.string(), targetUsers: z.array(z.string()), benefits: z.array(z.string()),
   facts: z.array(factSchema).max(60), visualConstraints: z.array(z.string()).max(20), forbiddenClaims: z.array(z.string()).max(20),
-  missingFields: z.array(z.object({ id: z.string(), question: z.string() })).max(8),
+  missingFields: z.array(z.object({ id: z.string(), question: z.string() }).extend({
+    label: recognitionGapSchema.shape.label.optional(),
+    reason: recognitionGapSchema.shape.reason.optional(),
+    sourceId: recognitionGapSchema.shape.sourceId.optional(),
+  })).max(8),
   sourceViews:z.array(sourceViewSchema).max(8).optional(),
 });
 export type ProductBrief = z.infer<typeof briefSchema>;
@@ -68,6 +73,7 @@ export type V5Checkpoint = {
   productIdentity?:ProductIdentity;
   interactionMode?:"simple";
   renderMode?:"image-model";
+  imageReferencePolicy?: "page-specific";
   supplemental?:{revision:number;assetIds:string[];result?:{facts:z.infer<typeof factSchema>[];answers:Array<{id:string;answer:string;sourceIds:string[];evidence:string}>}};
   sourceConflicts?: SourceConflict[];
   sourceReading?: SourceReading;

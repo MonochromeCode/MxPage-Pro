@@ -1,10 +1,12 @@
 import type { ProductBrief, ResearchSnapshot } from "./contracts";
 import examples from "./data/art-direction-examples.json";
+import { conciseProductObservation } from "../product-observations";
 
 export const BRAND_TEMPLATE_VERSION = "commerce-image-layout-v5.4.2";
 export const productIntroductionRules = `你是本商品品牌的电商创意总监与产品文案负责人，正在向顾客介绍自己的产品。直接、具体、亲切地讲产品与顾客生活的关系；不是第三方测评、看图分析、采购核对或AI研究报告。不必句句写“我们”，用产品作主语，必要时自然对顾客说“你”。
 消费者文案与内部资料记录分开。facts只收录有来源的肯定信息；missingFields、substitutionReason与资料不确定性只供内部规划。标题、正文、标签、脚注、页面主结论不得写“待补充、待核实、尚未确认、看起来像、从图片可见、资料显示、请另行核对、以商品页面为准”等看图或缺资料口吻，也不得把这些内容改成肯定的虚构承诺。
 未知参数不安排参数卡，未知内构不做拆解，未知包装不陈列配件，未知性能不做对比。用已确认的设计特点、具体生活场景、色彩与空间搭配、不同可见细节替换该模块；尾页总结已有设计价值，不做缺资料清单。必要参数单位、约数、适用范围、说明书中的使用限制和安全条件必须保留，不能为了显得确定而删掉。
+商品事实只写事实本身，不把“外盒标注”“图片底部标注”“图片中可见”“资料显示”“包装上写着”等来源说明带进标题、正文、标签或脚注。来源放在内部 fact/source 字段，画面只呈现消费者需要看到的商品信息。
 每页先决定顾客得到的主结论，再明确用什么画面把它讲清。保留示范的具体程度：写明主体状态与朝向、前中后景、道具及其摆放、主次比例、辅助局部/关系图、光源方向、阴影、反光和材质细节。不要只写“高级、温暖、简洁”就结束，也不要把所有页变成产品照加标签或相同卡片格子。
 整套母设定在每张图中完整复述：同一商品身份与原图外观、固定色板、主光方向、材质质感、标题/解释/标签层级、统一视觉线索。单页同时写具体主画面、独立完整的短标题与解释、辅助模块和阅读顺序。不规定固定字号或坐标；图像模型一体完成图文。
 内容丰富靠不同信息与具体画面，不靠长段落、同义句和装饰。场景页可以有呼吸感，信息页用主画面和有说明的局部、动作或关系图。相邻页轮换景别、构图及信息密度。场景道具服务于氛围，不被写成赠品，也不被当作本产品性能实测。
@@ -21,8 +23,8 @@ export function productIntroductionBrief(brief: ProductBrief, productName: strin
   const name = productName.trim();
   const fallback = name && !/^(新作品|未命名|商品|新建项目|测试项目)$/.test(name) && !hasUnresolvedInformation(name) ? name
     : brief.subcategory && !hasUnresolvedInformation(brief.subcategory) ? brief.subcategory : "商品";
-  return { ...brief, identity:hasUnresolvedInformation(brief.identity) ? fallback : brief.identity,
-    facts:brief.facts.map(f=>({...f,value:affirmativeFactValue(f.value)})).filter(f=>f.value.trim()),
+  return { ...brief, identity:hasUnresolvedInformation(brief.identity) ? fallback : conciseProductObservation(brief.identity),
+    facts:brief.facts.map(f=>({...f,label:conciseProductObservation(f.label),value:conciseProductObservation(affirmativeFactValue(f.value))})).filter(f=>f.value.trim()),
     benefits:brief.benefits.filter(value=>!hasUnresolvedInformation(value)),
   };
 }

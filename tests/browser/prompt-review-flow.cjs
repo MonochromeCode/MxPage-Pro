@@ -12,7 +12,7 @@ exports.models = [
   { modelId: 'gpt-6-luna', label: 'Mock text', capabilities: { text: true, vision: true, structured_output: true }, roles: {}, isDefaultPlanning: true, isDefaultAnalysis: true },
   { modelId: 'gpt-image-2.5-flare', label: 'Mock image', capabilities: { image_gen: true, image_edit: true, real_image_edit: true }, roles: {}, isDefaultHeroImage: true, isDefaultDetailImage: true, isDefaultImageEdit: true },
 ];
-function v5Brief() { return { identity:'陶瓷杯', category:'home_lifestyle', subcategory:'陶瓷杯', targetUsers:['日常使用'], benefits:['饮水'], facts:[{id:'appearance',label:'外观',value:'圆形杯口，单侧杯柄',sourceId:'description',use:'appearance'}], visualConstraints:['保持杯口与杯柄'], forbiddenClaims:['不虚构容量'], missingFields:[{id:'finish',question:'杯面是什么颜色？'}] }; }
+function v5Brief(sourceId) { return { identity:'陶瓷杯', category:'home_lifestyle', subcategory:'陶瓷杯', targetUsers:['日常使用'], benefits:['饮水'], facts:[{id:'appearance',label:'外观',value:'圆形杯口，单侧杯柄',sourceId:'description',use:'appearance'}], visualConstraints:['保持杯口与杯柄'], forbiddenClaims:['不虚构容量'], missingFields:[{id:'finish',label:'杯面颜色',reason:'unreadable',sourceId},{id:'capacity',label:'容量',reason:'missing',sourceId:null}] }; }
 function v5Strategy(input) { return { narrative:'外观到细节',visualSystem:{identity:'陶瓷杯',palette:['#F6F1E8','#8E7361'],lighting:'暖白背景，自然光',materials:'真实陶瓷反射',typography:'清晰中文标题',signature:'干净留白'},pages:input.slots.map(s=>({...s,role:['identity','visible_detail','scene'][s.index],editorial:{moduleId:['H1','D7','D10'][s.index],chapter:['attention','proof','experience'][s.index],contentForm:['promise','detail','scene'][s.index],newInformation:['日常饮水','杯口及杯柄造型','在餐桌上的摆放'][s.index],linkFromPrevious:s.index?'延续产品介绍':'介绍产品',differenceFromPrevious:['完整杯体','部位特写','生活场景'][s.index]},buyerQuestion:['整体是什么外观？','杯口和杯柄如何？','适合什么餐桌场景？'][s.index],conclusion:['温暖日常','看清杯口与杯柄细节','融入日常餐桌'][s.index],factIds:['appearance'],visualType:['product','macro','scene'][s.index],layout:['top','left','bottom'][s.index],mainVisual:'完整杯体与局部',supportingModules:[],substitutionReason:'未确认容量，不生成数值'})) }; }
 function v5Directions(input) {
   const notes=['杯口的圆形边缘','杯柄位于单侧','餐桌上的饮水位置'];
@@ -57,7 +57,7 @@ exports.respond = async (req, res, { pending, calls, forbidden }) => {
     const kind = input.field ? 'SOURCE_READ' : input.sourceIds ? 'BRIEF' : input.supplementSourceIds?'SUPPLEMENT':input.slots ? 'STRATEGY' : input.feedback?'FEEDBACK':input.pageIndexes ? 'DIRECTION' : 'UNEXPECTED';
     assert.notEqual(kind,'UNEXPECTED');
     const value = kind === 'SOURCE_READ' ? { value: '500 mL', evidence: '容量 500 mL' } :
-      kind === 'BRIEF' ? v5Brief() : kind==='SUPPLEMENT' ? {
+      kind === 'BRIEF' ? v5Brief(input.sourceIds[0]) : kind==='SUPPLEMENT' ? {
         facts:[{id:'extra-appearance',label:'杯柄外观',value:'杯柄位于单侧',sourceId:input.supplementSourceIds[1],use:'appearance'}],
         answers:[{id:'finish',answer:'米白色',sourceIds:[input.supplementSourceIds[1]],evidence:'补充图中的杯面'}],
         conflicts:[{label:'容量',fieldId:null,use:'specification',options:[
@@ -105,18 +105,24 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await page.screenshot({ path: `${output}/01-configure.png` });
     await start.click();
     await page.getByRole('button',{name:'确认资料，准备多视图与提示词',exact:true}).waitFor();
+    await page.getByRole('button',{name:'查看原图',exact:true}).click();
+    const colorSource = page.getByRole('dialog',{name:'核对原图 · 杯面颜色'});
+    assert.match(await colorSource.getByRole('combobox').locator('option:checked').textContent(), /资料图 1/);
+    await colorSource.getByRole('button',{name:'关闭原图'}).click();
     fs.writeFileSync(`${output}/supplement.png`,await sample(0));
     await page.getByLabel('上传补充资料图片').setInputFiles(`${output}/supplement.png`);
     await until(()=>page.getByRole('button',{name:'AI整理补充建议',exact:true}).isEnabled(),'supplement uploaded');
     await page.getByRole('button',{name:'AI整理补充建议',exact:true}).click();
-    const finish=page.getByLabel('杯面是什么颜色？', { exact: true });
+    const finish=page.getByLabel('杯面颜色是什么？', { exact: true });
     await finish.fill('浅灰色');
-    const suggestion=page.getByRole('button',{name:'采用建议 · 杯面是什么颜色？',exact:true});
+    const suggestion=page.getByRole('button',{name:'采用建议 · 杯面颜色是什么？',exact:true});
     await suggestion.waitFor();
     const conflict=suggestion.locator('..');
     assert.match(await conflict.innerText(), /表单当前值\s+浅灰色/);
     assert.match(await conflict.innerText(), /AI 建议值\s+米白色/);
     const capacity = page.getByRole('region', { name: '资料冲突' });
+    await capacity.getByRole('heading', { name: '容量是 400 mL 还是 500 mL？' }).waitFor();
+    assert.equal(await page.getByLabel('容量是多少？', { exact: true }).count(), 0);
     const briefInput = page.getByRole('textbox', { name: '商品名称', exact: true });
     await briefInput.fill('手工核对的陶瓷杯');
     await capacity.getByRole('button', { name: '采用 400 mL', exact: true }).click();

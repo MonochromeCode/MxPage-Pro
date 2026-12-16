@@ -25,6 +25,7 @@ let batchReply:((pages:any[])=>unknown[])|undefined;
 let holdImage: Promise<void> | undefined;
 let sourceReadMock: ((images: Array<{ image_url: { url: string; detail: string } }>) => Promise<Response>) | undefined;
 let supplementConflicts: unknown[] | undefined;
+let recognitionReply: ((sourceId: string) => Record<string, unknown>) | undefined;
 const cpOf=(r:{checkpoint:unknown})=>r.checkpoint as V5Checkpoint;
 const pause=()=>new Promise(r=>setTimeout(r,10));
 async function settle(id:string){for(let i=0;i<1500;i++){const r=await db.detailRun.findUniqueOrThrow({where:{id}});if(!["RUNNING","PENDING"].includes(r.status)&&!(globalThis as any).detailV5Workers?.has(id))return r;await pause();}throw new Error("V5 did not settle");}
@@ -64,7 +65,7 @@ before(async()=>{
    planningCalls.push({kind:data.sourceIds?"brief":data.slots?"strategy":data.pageIndexes?"direction":"supplement",system,data});
    referenceCalls.push({kind:data.sourceIds?"brief":data.slots?"strategy":data.supplementSourceIds?"supplement":data.feedback?"feedback":"direction",count:body.messages[1].content.filter((p:{type:string})=>p.type==="image_url").length});
    assert.doesNotMatch(system,/你是.*质检|整套页面检查模型|单图检查模型/);
-   if(data.sourceIds){calls.push("brief");return completion({...brief,missingFields:[],sourceViews:data.sourceIds.map((assetId:string,i:number)=>({assetId,views:multipleViews && i>0?["side"]:["front"]}))});}
+   if(data.sourceIds){calls.push("brief");return completion({...brief,sourceViews:data.sourceIds.map((assetId:string,i:number)=>({assetId,views:multipleViews && i>0?["side"]:["front"]})), ...recognitionReply?.(data.sourceIds[0])});}
    if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"图片底部标注：外观补充",value:"从图中可见白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""})),conflicts:supplementConflicts});}
    if(data.slots){calls.push("strategy");const planned=strategy(data.slots.filter((p:any)=>p.kind==="HERO").length,data.slots.filter((p:any)=>p.kind==="DETAIL").length);return completion(data.moduleLibrary?withEditorial(planned):planned);}
    assert.ok(data.pageIndexes.length<=4);assert.ok(data.strategy.visualSystem);assert.ok(data.pageRequirements);calls.push(data.feedback?"feedback":"direction");const pages=data.pageIndexes.map((index:number)=>{
@@ -77,7 +78,7 @@ before(async()=>{
    });return completion({pages:batchReply ? batchReply(pages) : pages});
  };
 });
-beforeEach(()=>{calls=[];referenceCalls=[];planningCalls=[];imagePrompts=[];failImage=false;failRender=false;thinDirection=false;multipleViews=false;peak=0;holdImage=undefined;batchReply=undefined;sourceReadMock=undefined;supplementConflicts=undefined;});
+beforeEach(()=>{calls=[];referenceCalls=[];planningCalls=[];imagePrompts=[];failImage=false;failRender=false;thinDirection=false;multipleViews=false;peak=0;holdImage=undefined;batchReply=undefined;sourceReadMock=undefined;supplementConflicts=undefined;recognitionReply=undefined;});
 afterEach(async () => {
  const workers: Set<string> | undefined = (globalThis as any).detailV5Workers;
  for (const id of workers ?? []) await settle(id);
@@ -233,6 +234,37 @@ test("existing image-model template keeps its original voice on resume",async()=
  run=await confirmCard(run);assert.equal(run.status,"WAITING_PROMPTS",run.error || "");
  assert.ok(planningCalls.filter(c=>["strategy","direction"].includes(c.kind)).every(c=>!c.system.includes("正在向顾客介绍自己的产品")));
  assert.ok(cpOf(run).promptReview!.pages.every(p=>!p.prompt.includes("作品是本品牌的产品介绍")));
+});
+
+test("recognition asks once per unresolved field and preserves the evidence link", async () => {
+ recognitionReply = sourceId => ({
+   missingFields: [
+     { id: "model", label: "型号", reason: "missing", sourceId: null },
+     { id: "model-alias", label: "图片底部标注：型号", reason: "unreadable", sourceId },
+     { id: "volume", label: "容量", reason: "missing", sourceId: null },
+     { id: "material", label: "材质", reason: "unreadable", sourceId: "foreign" },
+     { id: "weight", label: "净重", reason: "missing", sourceId: null },
+     { id: "weight-alias", label: "净重", reason: "missing", sourceId: null },
+   ],
+   conflicts: [{ fieldId: "weight-alias", label: "净重", use: "specification", options: [
+     { value: "2 kg", sourceId, evidence: "净重 2 kg" },
+     { value: "3 kg", sourceId: "description", evidence: "净重 3 kg" },
+   ] }],
+ });
+ let run = await start(1, 2, "WAITING_INPUT", false, true, 1, true);
+ const cp = cpOf(run);
+ assert.deepEqual(cp.brief!.missingFields, [
+   { id: "model", label: "型号", reason: "unreadable", sourceId: cp.sourceAssets!.product[0], question: "型号是多少？" },
+   { id: "material", label: "材质", reason: "unreadable", sourceId: null, question: "材质是什么？" },
+   { id: "weight", label: "净重", reason: "missing", sourceId: null, question: "净重是多少？" },
+ ]);
+ assert.equal(cp.sourceConflicts?.[0].fieldId, "weight");
+ assert.match(planningCalls.find(call => call.kind === "brief")!.system, /不影响成稿的字段都跳过/);
+ assert.deepEqual(calls, ["brief"]);
+ await control(run, "answers", { revision: cp.revision, confirmationId: randomUUID(), brief: cp.brief,
+   answers: [{ id: "model", answer: "AB-12" }], conflictChoices: { "field:weight": { value: "" } }, authorizeProduction: true });
+ run = await settle(run.id);
+ assert.equal(cpOf(run).brief!.facts.find(fact => fact.id === "answer-model")?.label, "型号");
 });
 
 test("AI supplementation stays a draft and needs explicit adoption and production authorization",async()=>{
@@ -448,6 +480,32 @@ test("V5.4 keeps full design and one detail style preview, then generates the re
  run=(await approveSamples(run)).run;assert.equal(run.status,"COMPLETED",run.error || "");assert.equal(calls.filter(c=>c==="image").length,4);
  assert.ok(cpOf(run).images.every(i=>i.assetId===i.rawAssetId));assert.deepEqual(referenceCalls.filter(c=>c.kind==="image").map(c=>c.count),[2,3,3,3]);
  const count=calls.length;await control(run,"resume",{});await settle(run.id);assert.equal(calls.length,count);
+});
+
+test("an unavailable image endpoint stops subsequent batches and preserves completed pages", async t => {
+ multipleViews = true;
+ let run = await start(1, 4, "WAITING_IDENTITY", false, true, 2);
+ run = await confirmCard(run);
+ run = await confirmStrategy(run);
+ run = await confirmDesign(run);
+ run = await approvePrompts(run);
+ assert.equal(run.status, "WAITING_SAMPLE_APPROVAL");
+ const sample = cpOf(run).images.find(image => image.assetId)!;
+ assert.equal(sample.referenceAssetIds?.length, 2);
+ assert.equal(referenceCalls.filter(call => call.kind === "image").at(-1)?.count, 2);
+
+ const fetchMock = globalThis.fetch;
+ let submitted = 0;
+ t.mock.method(globalThis, "fetch", async (url: Parameters<typeof fetch>[0], options?: RequestInit) => {
+   if (options?.body instanceof FormData && ++submitted === 1) return new Response("Unavailable", { status: 404 });
+   return fetchMock(url, options);
+ });
+ ({ run } = await approveSamples(run));
+ assert.equal(run.status, "PARTIAL");
+ assert.equal(cpOf(run).lastError?.code, "IMAGE_ENDPOINT_UNAVAILABLE");
+ assert.equal(submitted, 2);
+ assert.equal(cpOf(run).images.find(image => image.index === sample.index)?.assetId, sample.assetId);
+ assert.equal(cpOf(run).images.filter(image => image.assetId).length, 3);
 });
 
 test("style feedback keeps content rules and identity, retains history and requires a new human approval",async()=>{

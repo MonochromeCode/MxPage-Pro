@@ -28,6 +28,8 @@ export function identityCardPrompt(brief:ProductBrief) {
 原图不可见的侧面或背面只做最少的连续外壳推导，不增添按钮、接口、风口、线缆、铭牌、刻度、内部零件或配件。不要把正面操作面板复制到背面。推导视图不是实物测量或结构证据，供用户确认造型一致性；不生成剖面、爆炸结构或新功能。
 商品本身已有印字保持位置；原图中商品外的广告文案、促销图形、食物和包装道具全部排除。产品完整入画、不裁切，三个视图之间留足空白。`;
 }
-export function identityReferenceInstruction(originals:number, identity?:ProductIdentity, hasStyle=false) {
-  return `参考顺序与优先级：前${originals}张为商品原图，是商品身份的最高依据。${identity?.assetId?"接下来一张是用户已确认的三视图角色卡，只补充一致的外观角度；与原图冲突时服从原图。角色卡的推导侧背面不能作为真实结构、性能、配件或参数来源。":""}${hasStyle?"最后一张是本商品已确认样图，仅参考色彩、光线和材质表现，不能修改商品身份。":""}保留原图按钮数量、布局、屏幕、盖柄和标识；操作需要触碰原图已有部位，不为动作添加按键。不可见或未确认的结构不画成事实。`;
+export function identityReferenceInstruction(originals:number | undefined, identity?:ProductIdentity, hasStyle=false) {
+  const originalsInstruction = originals === undefined ? "商品原图是商品身份的最高依据。" : `前${originals}张为商品原图，是商品身份的最高依据。`;
+  const cardInstruction = identity?.assetId ? `${originals === undefined ? "已确认的三视图角色卡" : "接下来一张是用户已确认的三视图角色卡"}，只补充一致的外观角度；与原图冲突时服从原图。角色卡的推导侧背面不能作为真实结构、性能、配件或参数来源。` : "";
+  return `参考顺序与优先级：${originalsInstruction}${cardInstruction}${hasStyle?"最后一张是本商品已确认样图，仅参考色彩、光线和材质表现，不能修改商品身份。":""}保留原图按钮数量、布局、屏幕、盖柄和标识；操作需要触碰原图已有部位，不为动作添加按键。不可见或未确认的结构不画成事实。`;
 }

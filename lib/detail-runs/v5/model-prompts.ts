@@ -7,7 +7,8 @@ import { imageCopyRelations, imageCopySection } from "./image-prompt-copy";
 import { productIntroductionRules } from "./brand-voice";
 import { editorialRules, editorialFrameInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "./editorial";
 import { conciseProductObservation, productObservationRules } from "../product-observations";
-import { declarativePageHeading, needsCopyRewrite } from "./declarative-copy";
+import { declarativePageHeading } from "./declarative-copy";
+import { naturalCopyRule, needsCopyRewrite } from "@/lib/ai/prompts/image-copy";
 
 export const MODEL_TEMPLATE_VERSION="commerce-image-layout-v5.4.1";
 export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.includes("本地文字块")).join("\n")+`
@@ -112,6 +113,7 @@ export function compileModelPrompt(brief:ProductBrief,strategy:CreativeStrategy,
   const facts = brief.facts.filter(fact => !needsCopyRewrite(fact.label) && !needsCopyRewrite(fact.value))
     .map(fact => `${conciseProductObservation(fact.label)}：${conciseProductObservation(fact.value)}`).join("；");
   return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部已确认文案由图像模型一体完成。
+${naturalCopyRule} 已给出的成稿逐字绘制，不再润色或增补。
 ${identityReferenceInstruction(undefined,identity)}
 新增文字以「以下文案实际绘入图片」段落为准，商品照片中的原有印字除外。内部买家问题只用于理解产品，不印到成稿，也不另外添加问句或问答标题。
 不得另加包装宣称解读、资料核验结论或推测的效果。已确认的使用限制和必要警示按文案完整保留。

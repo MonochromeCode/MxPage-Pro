@@ -5,6 +5,7 @@ import { visualPromptAgentSchema } from "@/lib/ai/schemas/visual-prompt";
 import { getModelTypeAdapter } from "./provider-service";
 import type { ContentLanguage } from "@/lib/utils/content-language";
 import { visualStyleGuideToPrompt, type VisualStyleGuide } from "@/lib/utils/visual-style-guide";
+import { publishableImageCopy, visibleImageCopyRule } from "@/lib/ai/prompts/image-copy";
 
 type ProviderModelRecord = {
   modelId: string;
@@ -92,6 +93,7 @@ function buildAgentPrompt(input: BuildVisualPromptInput) {
     "Important constraints:",
     "- Preserve the product/object identity from reference images. The main product image is the factual source of truth for category, geometry, count of parts, colors, labels, openings, mechanisms, proportions and material. Do not invent a different product.",
     "- All visible text must be clear, correctly spelled, and in the target content language.",
+    visibleImageCopyRule,
     "- Do not create category mistakes or impossible mechanics: no reversed airflow, cables entering furniture, floating unsupported objects, liquid flowing upward, broken shadows, impossible reflections, wrong hinges/openings, wrong cube layer count, wrong tile grid, wrong corner/edge/center structure, or hands passing through objects.",
     "- Avoid vague words alone. Make every visual choice concrete.",
     "- For e-commerce sections, hero images and detail images must look like one cohesive commercial page: consistent color palette, background system, lighting direction, shadow softness, typography, CTA style, icon/badge language, spacing, and product rendering.",
@@ -146,10 +148,11 @@ function buildFallbackPrompt(input: BuildVisualPromptInput) {
     referenceInstruction,
     input.visualStyleGuide ? `Project-level visual style guide that must be preserved across the whole project:\n${visualStyleGuideToPrompt(input.visualStyleGuide)}` : "No project-level visual style guide is available; create a clean reusable visual system and keep this image compatible with it.",
     "Create a concrete composition: define foreground subject placement, middle-ground information blocks, background scene, camera angle, crop, props, lighting direction, shadows, reflections, material texture, color palette, and depth.",
-    "Typography must be designed inside the image with clear hierarchy: large readable title, short supporting copy, 2-4 concise labels or selling points, and optional CTA/badge placed away from product edges.",
+    "Use only the supplied copy and supported details. Show labels, badges or calls to action only when the content calls for them. Keep typography clear and away from product edges.",
     "Respect real-world physics and product mechanics: correct airflow/light/liquid direction, visible cable exit points, realistic support surfaces, gravity, contact shadows, aligned hinges/openings/drawers/buttons/handles.",
     "Negative constraints: no garbled text, no over-crowded typography, no distorted product geometry, no floating unsupported product, no cables merging into tables or walls, no reversed airflow, no impossible reflections, no hands passing through solid parts.",
     "Final output should be a polished, commercially usable image with crisp details and no explanatory UI chrome.",
+    visibleImageCopyRule,
   ].join("\n");
 }
 
@@ -159,6 +162,7 @@ function shouldFallback(error: unknown) {
 }
 
 export async function buildVisualPromptWithAgent(input: BuildVisualPromptInput) {
+  input = { ...input, title: publishableImageCopy(input.title), copy: publishableImageCopy(input.copy) };
   const { provider, adapter } = await getModelTypeAdapter("text");
   const model = pickPromptModel(provider, (input.referenceImages?.length ?? 0) > 0);
   if (!model) {
@@ -182,6 +186,7 @@ export async function buildVisualPromptWithAgent(input: BuildVisualPromptInput) 
       parsed.finalPrompt,
       parsed.negativePrompt ? `Negative prompt / avoid: ${parsed.negativePrompt}` : "",
       parsed.qualityChecklist.length ? `Quality checklist: ${parsed.qualityChecklist.join("；")}` : "",
+      visibleImageCopyRule,
     ]
       .filter(Boolean)
       .join("\n\n");

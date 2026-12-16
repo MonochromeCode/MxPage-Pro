@@ -1,4 +1,5 @@
 import type { PlatformOption } from "@/types/domain";
+import { declarativeCopyRule, naturalCopyRule } from "./image-copy";
 
 export type CommerceScene =
   | "hero_search"
@@ -26,6 +27,8 @@ export const commerceBrandTranslationRules = `电商详情页·商业卖点与�
 
 // Compose before auditing: shared by planning and final storyboard copy editing.
 export const commerceCopywritingRules = `消费者文案的写法：
+${naturalCopyRule}
+${declarativeCopyRule}
 你是一位会卖商品的中文文案编辑。写给正在逛商品页的人，让他看见这件东西进入自己生活的样子。事实是写作材料，copy是可直接刊登的广告，不是资料表、图片识别结果或选购流程说明。
 从案例学习写法：读取检索候选中的copyStudy与reversePrompt，只迁移表达方法，不挪用商家句子或承诺。先用一句普通人会说的话回答“买它，我想拿来做什么／喜欢它哪里／还担心什么”，再压成标题。容量可以对应一次招待，便携可以对应装进口袋，外观可以对应光线下值得看的细节；这些生活尺度都须由本商品支持，不能跨品类硬套动作。
 先写有对象的愿望或小便利，再决定是否补参数。标题与照片互相补充：照片展示商品如何进入生活，标题说出这一刻的吸引力；照片展示真实局部，标题点出值得欣赏的地方。消费者能直接看见的颜色、轮廓不再口述。表达可亲切、具体、有邀请感，不把所有句子改成“让…更…”或“为…添一份…”。

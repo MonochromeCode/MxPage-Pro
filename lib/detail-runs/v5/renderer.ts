@@ -2,6 +2,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import type { PageDirection, TextBlock } from "./contracts";
+import { publishableImageCopy } from "@/lib/ai/prompts/image-copy";
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 export function displayText(b: TextBlock) {
@@ -35,7 +36,9 @@ export async function renderPage(raw: Buffer, direction: PageDirection) {
   const overlays: OverlayOptions[] = [];
   const measured: Array<{ id: string; text: string; fontSize: number; width: number; height: number }> = [];
   for (const b of direction.textBlocks) {
-    if (!b.text.trim()) continue;
+    const copy = publishableImageCopy(b.text);
+    if (!copy.trim()) continue;
+    const visible = displayText({ ...b, text: copy });
     const left = Math.round(b.x * width / 100), top = Math.round(b.y * height / 100);
     const boxWidth = Math.floor(b.width * width / 100), boxHeight = Math.floor(b.height * height / 100);
     if (left < 0 || top < 0 || left + boxWidth > width || top + boxHeight > height) throw new Error(`${b.id} 文字框越界`);
@@ -46,7 +49,7 @@ export async function renderPage(raw: Buffer, direction: PageDirection) {
     const minimum = Math.round(Math.max(14, b.fontSize * 0.8) * width / 750);
     let glyph: Buffer | undefined, renderedWidth = 0, renderedHeight = 0;
     while (fontSize >= minimum) {
-      const candidate = await sharp({ text: { text: `<span foreground="${b.color}"${weight !== "normal" ? ` weight="${weight}"` : ""}>${escape(displayText(b))}</span>`, font: `Noto Sans SC ${fontSize}`, fontfile: path.resolve(process.cwd(), "public/fonts/NotoSansSC.ttf"), width: boxWidth - padding * 2, dpi: 72, align: b.align, rgba: true, wrap: "word-char" } }).png().toBuffer({ resolveWithObject: true });
+      const candidate = await sharp({ text: { text: `<span foreground="${b.color}"${weight !== "normal" ? ` weight="${weight}"` : ""}>${escape(visible)}</span>`, font: `Noto Sans SC ${fontSize}`, fontfile: path.resolve(process.cwd(), "public/fonts/NotoSansSC.ttf"), width: boxWidth - padding * 2, dpi: 72, align: b.align, rgba: true, wrap: "word-char" } }).png().toBuffer({ resolveWithObject: true });
       if (candidate.info.height <= boxHeight - padding * 2 && candidate.info.width <= boxWidth - padding * 2) { glyph = candidate.data; renderedWidth = candidate.info.width; renderedHeight = candidate.info.height; break; }
       fontSize--;
     }
@@ -59,7 +62,7 @@ export async function renderPage(raw: Buffer, direction: PageDirection) {
     const offset = b.align === "center" ? Math.floor((boxWidth - renderedWidth) / 2) : b.align === "right" ? boxWidth - renderedWidth - padding : padding;
     const vertical = b.verticalAlign === "middle" ? Math.floor((boxHeight - renderedHeight) / 2) : b.verticalAlign === "bottom" ? boxHeight - renderedHeight - padding : padding;
     overlays.push({ input: glyph, left: left + offset, top: top + vertical });
-    measured.push({ id: b.id, text: displayText(b), fontSize, width: renderedWidth, height: renderedHeight });
+    measured.push({ id: b.id, text: visible, fontSize, width: renderedWidth, height: renderedHeight });
   }
   return { buffer: await sharp(canvas).composite(overlays).png().toBuffer(), width, height, measured };
 }

@@ -1,4 +1,5 @@
 import { selectModel } from "@/lib/ai/model-selection";
+import { publishableImageCopy, visibleImageCopyRule } from "@/lib/ai/prompts/image-copy";
 import path from "node:path";
 import { xiaohongshuPlanSchema, type XiaohongshuPlan } from "@/lib/ai/schemas/xiaohongshu";
 import type { ImageGenerationResult } from "@/lib/ai/provider-client";
@@ -81,6 +82,8 @@ function buildXiaohongshuPrompt(input: XiaohongshuPlanInput) {
     "Mention concrete visual composition: subject, background, text position, color mood, props and safe margins.",
     "Add product/topic-specific physical constraints: correct airflow direction, cable routes, gravity, hinges, openings, liquid/light direction, support surfaces and contact shadows.",
     "Avoid medical/legal/financial guaranteed claims.",
+    "Write titles and captions as publishable copy in the user's voice. Open with a detail specific to the topic. Skip generic hooks, exaggerated claims, engagement requests and recap lines that repeat the page text. Keep production instructions in the planning fields.",
+    visibleImageCopyRule,
     input.images?.length
       ? "Reference images are attached. Use them only to understand product/object/style and constraints."
       : "No reference image was uploaded.",
@@ -92,60 +95,44 @@ function buildXiaohongshuPrompt(input: XiaohongshuPlanInput) {
 function makeFallbackPage(index: number, topic: string, imageAspectRatio: XiaohongshuImageAspectRatio) {
   const templates = [
     {
-      title: `${topic}，先看这一页`,
-      subtitle: "封面钩子",
-      body: "用一句强钩子说明这组图文能解决什么问题，让用户愿意继续滑动。",
+      title: topic,
       visualDirection: "主视觉封面，主体居中偏上，标题大而清晰，背景干净有质感。",
-      layout: "顶部大标题，中部主体视觉，底部一句价值承诺。",
+      layout: "顶部短标题，中部主体视觉。",
     },
     {
-      title: "为什么你会遇到这个问题",
-      subtitle: "痛点拆解",
-      body: "点出用户常见误区和真实使用场景，建立共鸣。",
+      title: "使用场景",
       visualDirection: "左右或上下对比画面，展示错误做法与正确方向，信息分区清楚。",
       layout: "上方标题，中部对比模块，下方短要点。",
     },
     {
-      title: "核心方法拆成 3 步",
-      subtitle: "实操方法",
-      body: "把最重要的判断标准拆成 2-3 个短要点，方便收藏照做。",
+      title: "操作步骤",
       visualDirection: "步骤卡片式构图，使用数字标签和清晰图标感元素。",
       layout: "上标题，中部三步卡片，底部提醒。",
     },
     {
-      title: "这样做更容易出效果",
-      subtitle: "场景示范",
-      body: "给出可以直接照着做的画面、动作或使用场景。",
+      title: "场景示范",
       visualDirection: "真实生活场景示范，主体明确，背景辅助氛围但不抢焦点。",
       layout: "大图场景加浮层要点，保留足够留白。",
     },
     {
-      title: "最后记住这几点",
-      subtitle: "总结收藏",
-      body: "收束为清晰结论，引导收藏、评论或行动。",
-      visualDirection: "总结清单页，温和 CTA，整体干净适合收藏。",
-      layout: "标题、清单、底部 CTA 三段式。",
+      title: "检查清单",
+      visualDirection: "清单页，留出足够的阅读空间。",
+      layout: "标题在上，条目按阅读顺序排列。",
     },
     {
-      title: "细节别踩坑",
-      subtitle: "避坑提醒",
-      body: "列出最容易被忽略的 2-3 个细节，提醒用户检查。",
+      title: "注意事项",
       visualDirection: "检查清单画面，重点错误项用轻量标记突出，不制造焦虑。",
       layout: "左侧视觉示意，右侧短句清单。",
     },
     {
-      title: "适合谁，不适合谁",
-      subtitle: "选择判断",
-      body: "帮助用户判断自己是否适合这个方案，降低决策成本。",
+      title: "适用范围",
       visualDirection: "人群/场景分栏图，表达适用边界，信息清晰不拥挤。",
       layout: "两栏判断卡片，底部一句建议。",
     },
     {
-      title: "一页保存版",
-      subtitle: "快速复盘",
-      body: "把整组选题浓缩成一页保存清单，方便用户回看。",
-      visualDirection: "保存版信息图，层级明确，重点句突出，背景简洁。",
-      layout: "中心清单，周围少量辅助图形，底部收藏提示。",
+      title: "参考清单",
+      visualDirection: "清单信息图，背景简洁。",
+      layout: "中心清单，周围留白。",
     },
   ];
   const template = templates[index] ?? templates[templates.length - 1];
@@ -153,8 +140,8 @@ function makeFallbackPage(index: number, topic: string, imageAspectRatio: Xiaoho
   return {
     pageNumber: index + 1,
     title: template.title,
-    subtitle: template.subtitle,
-    body: template.body,
+    subtitle: "",
+    body: "",
     visualDirection: `${imageAspectRatio} 小红书图文页。${template.visualDirection}`,
     layout: template.layout,
     imagePrompt: "",
@@ -171,17 +158,17 @@ function buildFallbackXiaohongshuPlan(
   return normalizeXiaohongshuPlan(
     {
       topic,
-      audience: "对该选题感兴趣、希望快速获得实用建议的小红书用户",
-      coreInsight: "用户需要一套清晰、可收藏、能快速照着执行的图文内容。",
-      titleOptions: [`${topic}，这篇讲清楚`, `${topic}实用指南`, `别再乱做${topic}`],
-      coverTitle: `${topic}，这篇讲清楚`,
-      coverSubtitle: "一组可直接发布的小红书图文思路",
+      audience: "",
+      coreInsight: "",
+      titleOptions: [],
+      coverTitle: topic,
+      coverSubtitle: "",
       pages: Array.from({ length: normalizedCount }, (_, index) =>
         makeFallbackPage(index, topic, imageAspectRatio),
       ),
-      caption: `${topic}\n\n整理了一组可以直接参考的小红书图文思路，适合收藏后慢慢看。`,
-      hashtags: ["#小红书图文", "#实用干货", "#内容规划", "#图文设计", "#AI创作"],
-      exportNote: "Provider 超时或返回不稳定时自动生成的本地兜底规划。",
+      caption: "",
+      hashtags: [],
+      exportNote: "图片布局草稿。发布前请补写正文。",
     },
     topic,
     normalizedCount,
@@ -210,8 +197,9 @@ function normalizeXiaohongshuPlan(
 
   const pages = sourcePages.map((page, index) => {
     const fallback = makeFallbackPage(index, normalizedTopic, imageAspectRatio);
-    const title = page.title.trim() || fallback.title;
-    const body = page.body.trim() || fallback.body;
+    const title = publishableImageCopy(page.title) || publishableImageCopy(fallback.title) || "主题要点";
+    const body = publishableImageCopy(page.body);
+    const subtitle = publishableImageCopy(page.subtitle);
     const visualDirection =
       page.visualDirection.trim() ||
       `${imageAspectRatio} 小红书图文页，主体清晰，中文标题居上，内容分区明确，留白充足。`;
@@ -223,7 +211,7 @@ function normalizeXiaohongshuPlan(
       ...page,
       pageNumber: index + 1,
       title,
-      subtitle: page.subtitle.trim(),
+      subtitle,
       body,
       visualDirection,
       layout,
@@ -234,8 +222,8 @@ function normalizeXiaohongshuPlan(
           `小红书 ${imageAspectRatio} 图文第 ${index + 1} 页。`,
           `主题：${normalizedTopic}`,
           `标题：${title}`,
-          page.subtitle ? `副标题：${page.subtitle}` : "",
-          `正文要点：${body}`,
+          subtitle ? `副标题：${subtitle}` : "",
+          body ? `正文要点：${body}` : "",
           `画面描述：${visualDirection}`,
           `版式：${layout}`,
           `避免：${negativePrompt}`,
@@ -245,26 +233,19 @@ function normalizeXiaohongshuPlan(
     };
   });
 
-  const titleOptions = plan.titleOptions.map((item) => item.trim()).filter(Boolean).slice(0, 8);
-  while (titleOptions.length < 3) {
-    titleOptions.push(`${normalizedTopic}，这篇讲清楚`, `${normalizedTopic}实用指南`, `别再乱做${normalizedTopic}`);
-  }
-
-  const hashtags = plan.hashtags.map((item) => item.trim()).filter(Boolean).slice(0, 12);
-  while (hashtags.length < 5) {
-    hashtags.push("#小红书图文", "#实用干货", "#内容规划", "#图文设计", "#AI创作");
-  }
+  const titleOptions = plan.titleOptions.map(item => publishableImageCopy(item).trim()).filter(Boolean);
+  const hashtags = plan.hashtags.map(item => item.trim()).filter(Boolean);
 
   return {
     ...plan,
     topic: normalizedTopic,
-    audience: plan.audience.trim() || "对该选题感兴趣、希望快速获得实用建议的小红书用户",
-    coreInsight: plan.coreInsight.trim() || "用户需要一套清晰、可执行、容易收藏的图文内容。",
-    coverTitle: plan.coverTitle.trim() || titleOptions[0] || normalizedTopic,
-    coverSubtitle: plan.coverSubtitle.trim(),
+    audience: plan.audience.trim(),
+    coreInsight: plan.coreInsight.trim(),
+    coverTitle: publishableImageCopy(plan.coverTitle) || pages[0].title,
+    coverSubtitle: publishableImageCopy(plan.coverSubtitle),
     titleOptions: [...new Set(titleOptions)].slice(0, 8),
     pages,
-    caption: plan.caption.trim() || `${normalizedTopic}\n\n整理了一组可以直接参考的小红书图文思路，适合收藏后慢慢看。`,
+    caption: plan.caption.trim(),
     hashtags: [...new Set(hashtags)].slice(0, 12),
     exportNote: plan.exportNote.trim(),
   };
@@ -308,7 +289,7 @@ function buildPageImagePrompt(
     basePrompt,
     "",
     `生成一张适合小红书图文轮播的 ${imageAspectRatio} 图片。`,
-    "图内必须包含中文标题、核心短句和必要的信息层级，文字要清晰，不要乱码，不要挤压。",
+    "用本页已有标题和正文安排文字层级。正文为空时只呈现标题与画面，不补写卖点、步骤或收藏提示。",
     "整体要像真实可发布的小红书图文页，而不是网页截图或空白海报。",
     `整组内容主题：${plan.topic}`,
     `目标人群：${plan.audience}`,
@@ -396,7 +377,7 @@ export async function generateXiaohongshuImages(
       mode: "xiaohongshu_page",
       title: page.title,
       goal: `为小红书选题“${plan.topic}”生成第 ${page.pageNumber} 页图文。`,
-      copy: [page.subtitle, page.body, `整组洞察：${plan.coreInsight}`].filter(Boolean).join("\n"),
+      copy: [page.subtitle, page.body].filter(Boolean).join("\n"),
       basePrompt,
       aspectRatio: imageAspectRatio,
       contentLanguage: "zh-CN",

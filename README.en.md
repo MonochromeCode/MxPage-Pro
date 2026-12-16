@@ -20,7 +20,9 @@ Product recognition checks model numbers, values and units against source photos
 
 One-click detail creation asks only about gaps that affect the finished pages. Each field gets one short question. Unreadable fields link to the relevant source image when available, and conflicting values share one card with their sources.
 
-Detail-page headlines and on-image copy use short labels and direct statements. Prompt approval and direct proof regeneration check on-image copy for rhetorical questions and uncertainty. Buyer questions and packaging-claim assessments guide planning. Published copy retains sourced specifications, conditions of use and necessary warnings.
+Detail pages, standalone image generation, Xiaohongshu cards and image translation use short labels and concrete statements. The prompts avoid rhetorical questions, speculative wording and filler. Detail-page prompt approval and direct proof regeneration check identifiable on-image copy. Published copy retains sourced specifications, conditions of use and necessary warnings.
+
+Xiaohongshu captions lead with details and keep the user's voice. The Markdown export puts publication copy before the page scripts and skips empty sections.
 
 Product fact review offers optional web search by brand or product name and full model number. Supply a Brave Search API key for in-app results, or search in a browser. The key stays in the request context. AI can suggest missing specifications from matching model excerpts, with the original wording and a source link. Adopt and confirm a suggestion to use it in the detail pages.
 

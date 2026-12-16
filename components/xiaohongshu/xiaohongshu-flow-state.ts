@@ -229,33 +229,28 @@ export function buildDefaultImagePrompt(
 }
 
 export function buildXiaohongshuMarkdown(plan: XiaohongshuPlan) {
+  const overview = [
+    plan.audience && `读者：${plan.audience}`,
+    plan.coreInsight,
+  ].filter(Boolean).join("\n\n");
+  const pages = plan.pages.map(page => [
+    `### ${page.pageNumber}. ${page.title}`,
+    page.subtitle,
+    page.body,
+    `生图提示词：\n\n${page.imagePrompt || buildDefaultImagePrompt(plan, page)}`,
+    page.negativePrompt && `避免：${page.negativePrompt}`,
+  ].filter(Boolean).join("\n\n"));
+  const tags = plan.hashtags.map(tag => (tag.startsWith("#") ? tag : `#${tag}`)).join(" ");
   return [
     `# ${plan.coverTitle}`,
     plan.coverSubtitle,
-    "",
-    `选题：${plan.topic}`,
-    `人群：${plan.audience}`,
-    `洞察：${plan.coreInsight}`,
-    "",
-    "## 标题备选",
-    ...plan.titleOptions.map((title, index) => `${index + 1}. ${title}`),
-    "",
-    "## 分页脚本",
-    ...plan.pages.flatMap((page) => [
-      `### ${page.pageNumber}. ${page.title}`,
-      page.subtitle ? `副标题：${page.subtitle}` : "",
-      `正文：${page.body}`,
-      `提示词：${page.imagePrompt || buildDefaultImagePrompt(plan, page)}`,
-      page.negativePrompt ? `避免：${page.negativePrompt}` : "",
-      "",
-    ]),
-    "## 发布文案",
-    plan.caption,
-    "",
-    plan.hashtags.map((tag) => (tag.startsWith("#") ? tag : `#${tag}`)).join(" "),
+    plan.caption || tags ? ["## 发布文案", plan.caption, tags].filter(Boolean).join("\n\n") : "",
+    overview,
+    plan.titleOptions.length ? `## 备选标题\n\n${plan.titleOptions.map((title, index) => `${index + 1}. ${title}`).join("\n")}` : "",
+    pages.length ? ["## 分页脚本", ...pages].join("\n\n") : "",
   ]
-    .filter((line) => line !== "")
-    .join("\n");
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function downloadTextFile(fileName: string, content: string, mimeType: string) {

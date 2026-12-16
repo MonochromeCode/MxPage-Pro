@@ -1,7 +1,8 @@
 import type { CreativeStrategy, PageDirection, ProductBrief } from "./contracts";
 import { directionIssues } from "./prompts";
 import { pageContentIssues, type PageContentRequirement } from "./page-content";
-import { declarativeDirection, declarativePageHeading, needsCopyRewrite } from "./declarative-copy";
+import { declarativeDirection, declarativePageHeading } from "./declarative-copy";
+import { needsCopyRewrite } from "@/lib/ai/prompts/image-copy";
 
 // Some gateways number each batch from zero or one, even when given absolute page indexes.
 // A partial or ambiguous batch only gets credit for explicit absolute matches.

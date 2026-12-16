@@ -24,6 +24,7 @@ import { retrieveCommerceReferences, type ReferenceSnapshot } from "@/lib/ai/com
 import { env } from "@/lib/utils/env";
 import path from "node:path";
 import { materializeImagePrompts } from "./image-prompts-v4";
+import { needsCopyRewrite } from "@/lib/ai/prompts/image-copy";
 import { promptReviewSubmission, PromptReviewConflict, type PromptReview } from "./prompt-review";
 import { customerFacingCopy, cleanCustomerDirection, confirmedAnswerCopyRules } from "./customer-copy";
 import { contentCoverageInstructions, contentCoverageSchema, contentPlacementSchema, prepareContentCoverage, prepareReadableCopy } from "./content-review-v4";
@@ -223,6 +224,9 @@ export async function controlV4DetailRun(projectId: string, runId: string, actio
     if (confirm && !body.confirmationId) throw new PromptReviewConflict("缺少确认编号，请刷新后重新确认。");
     // Validate the task's original provider before accepting approval; saving drafts needs no credentials.
     if (confirm) {
+      const invalidPage = body.pages.findIndex(page => page.prompt.split(/(?:^|\n)Exact copy:[\t ]*(?:\r?\n|$)/i)
+        .slice(1).some(copy => copy.split(/\r?\n/).some(needsCopyRewrite)));
+      if (invalidPage >= 0) throw new Error(`第 ${invalidPage + 1} 页图上文案请使用明确的陈述或短语，移除问句和待核实内容`);
       const snapshot = (run.input as { providerSnapshot?: ProviderSnapshot }).providerSnapshot;
       await getProviderAdapter(snapshot?.id, snapshot, { type: "image_gen", legacyTextProtocol: !snapshot });
     }

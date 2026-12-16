@@ -1,6 +1,10 @@
+import { declarativeCopyRule, naturalCopyRule } from "@/lib/ai/prompts/image-copy";
+
 // Kept as data so each new run can freeze its exact creative rules without an
 // additional model call. Existing runs keep their saved storyboard and prompts.
 const planning = `XHS EDITORIAL PLANNING v1
+${naturalCopyRule} 发布正文直接进入主题，保留用户原有用词和阅读节奏。删掉通用开场、空泛金句、无内容的结尾和强行求收藏。
+${declarativeCopyRule}
 为手机滑动阅读设计图文内容，不套用电商详情页。遵守已指定页数，不擅自增加页面。
 每页只承担一个核心任务，按内容选择封面、概念、流程、对比、案例、清单、收束；不为凑模板强行使用全部角色。单页任务兼顾主题和关键结论。
 封面让人一眼看懂选题，标题以8–18个汉字为宜，最多一句副标题，不把整篇内容堆在封面。内页默认50–100个汉字、3–5个短信息组，复杂解释放入post.caption。
@@ -9,6 +13,8 @@ const planning = `XHS EDITORIAL PLANNING v1
 发布标题尽量控制在20个汉字左右，3–8个相关标签；不承诺爆款，不自动添加关注二维码或品牌。缺少可逆的视觉偏好时自动选择，不额外询问。`;
 
 const artDirection = `XHS VISUAL DIRECTOR v1
+${naturalCopyRule}
+${declarativeCopyRule}
 你是小红书图文视觉分镜设计师，只返回完整JSON，使用现有concept、palette、typography、sections字段。只设计规划中已有的页面，sectionIndex从0开始。最终可见文字全部写入textBlocks。
 用户在brief/userInstruction中明确指定的风格、配色、字体和参考素材优先于以下默认风格。按内容选一套基础风格，整套固定；“液态组织”等比喻不自动等于玻璃特效。不要输出选择过程或制作说明到图中。
 

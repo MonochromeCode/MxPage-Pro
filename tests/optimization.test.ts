@@ -138,9 +138,13 @@ test("Xiaohongshu saves generated files locally and can edit that stored image w
       assert.ok(init?.body instanceof FormData);
       assert.equal(init.body.get("model"), "image-original");
       assert.ok(init.body.get("image") instanceof Blob);
+      assert.match(String(init.body.get("prompt")), /Replace questions, rhetorical hooks/);
     } else {
       assert.ok(String(url).endsWith("/images/generations"));
-      ids.push(JSON.parse(String(init?.body)).model);
+      const generation = JSON.parse(String(init?.body));
+      assert.match(generation.prompt, /删掉套话、空泛赞美/);
+      assert.match(generation.prompt, /Replace questions, rhetorical hooks/);
+      ids.push(generation.model);
     }
     return Response.json({ data: [{ b64_json: png }] });
   });

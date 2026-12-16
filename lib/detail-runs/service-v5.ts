@@ -19,7 +19,7 @@ import { PRODUCT_IDENTITY_VERSION, normalizeSourceViews } from "./v5/product-ide
 import { newWaitingStatuses } from "./v5/flow";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirements, editorialPlanIssues } from "./v5/editorial";
 import { imagePromptDisplayText, readEditableImageDirection } from "./v5/image-prompt-copy";
-import { needsCopyRewrite } from "./v5/declarative-copy";
+import { needsCopyRewrite } from "@/lib/ai/prompts/image-copy";
 import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegionSchema } from "./v5/source-review";
 import { missingFieldLabel } from "./v5/recognition-gaps";
 import { productSearchTerms } from "./v5/product-web-search";

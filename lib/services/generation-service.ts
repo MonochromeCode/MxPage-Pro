@@ -26,6 +26,7 @@ import { readStorageFile, saveGeneratedImage } from "@/lib/storage/asset-manager
 import { normalizeContentLanguage, type ContentLanguage } from "@/lib/utils/content-language";
 import { buildDefaultVisualStyleGuide, readVisualStyleGuide } from "@/lib/utils/visual-style-guide";
 import { sectionTypeLabels } from "@/types/domain";
+import { publishableImageCopy, visibleImageCopyRule } from "@/lib/ai/prompts/image-copy";
 
 const svgLayoutSchema = z.object({
   headline: z.string().min(1),
@@ -437,7 +438,7 @@ function composeSectionSvg(params: {
   const uiCopy = svgCopyByLanguage[params.contentLanguage] ?? svgCopyByLanguage["en-US"]!;
   const sectionLabel =
     sectionTypeLabels[params.section.type.toLowerCase() as keyof typeof sectionTypeLabels] ?? params.section.type;
-  const highlights = params.layout.highlights
+  const highlights = params.layout.highlights.map(publishableImageCopy).filter(Boolean)
     .map(
       (item, index) => `
       <g transform="translate(${90 + (index % 2) * 390}, ${1160 + Math.floor(index / 2) * 100})">
@@ -469,10 +470,10 @@ function composeSectionSvg(params: {
   <circle cx="170" cy="1460" r="220" fill="${params.layout.accentColor}" opacity="0.08" />
 
   <rect x="72" y="84" rx="28" ry="28" width="260" height="66" fill="${params.layout.accentColor}" />
-  <text x="202" y="127" text-anchor="middle" font-size="28" fill="#FFFFFF" font-weight="700">${escapeXml(params.layout.badge)}</text>
+  <text x="202" y="127" text-anchor="middle" font-size="28" fill="#FFFFFF" font-weight="700">${escapeXml(publishableImageCopy(params.layout.badge))}</text>
 
-  <text x="80" y="220" font-size="66" fill="#1F1720" font-weight="800">${escapeXml(params.layout.headline)}</text>
-  <text x="80" y="292" font-size="34" fill="#5C515A" font-weight="500">${escapeXml(params.layout.subheadline)}</text>
+  <text x="80" y="220" font-size="66" fill="#1F1720" font-weight="800">${escapeXml(publishableImageCopy(params.layout.headline) || publishableImageCopy(params.section.title))}</text>
+  <text x="80" y="292" font-size="34" fill="#5C515A" font-weight="500">${escapeXml(publishableImageCopy(params.layout.subheadline))}</text>
 
   <g>
     <rect x="110" y="350" width="860" height="700" rx="56" fill="#FFFFFF" opacity="0.78" />
@@ -485,8 +486,8 @@ function composeSectionSvg(params: {
 
   <rect x="72" y="1468" width="936" height="280" rx="44" fill="${params.layout.panelColor}" opacity="0.98" />
   <text x="112" y="1540" font-size="34" fill="${params.layout.accentColor}" font-weight="800">${escapeXml(sectionLabel)}</text>
-  <text x="112" y="1602" font-size="48" fill="#1F1720" font-weight="800">${escapeXml(params.section.title)}</text>
-  <text x="112" y="1670" font-size="30" fill="#5A4E58" font-weight="500">${escapeXml(params.section.copy || params.layout.subheadline)}</text>
+  <text x="112" y="1602" font-size="48" fill="#1F1720" font-weight="800">${escapeXml(publishableImageCopy(params.section.title))}</text>
+  <text x="112" y="1670" font-size="30" fill="#5A4E58" font-weight="500">${escapeXml(publishableImageCopy(params.section.copy || params.layout.subheadline))}</text>
 
   <rect x="72" y="1788" width="936" height="88" rx="44" fill="${params.layout.accentColor}" />
   <text x="540" y="1844" text-anchor="middle" font-size="34" fill="#FFFFFF" font-weight="800">${escapeXml(uiCopy.footer)}</text>
@@ -955,7 +956,7 @@ export async function editSectionImage(
     // The prompt writer may omit a narrow edit or reintroduce obsolete copy.
     // Preserve the user's actual edit verbatim as the final authority.
     const prompt = editMode !== "translate" && options?.instruction?.trim()
-      ? `${plannedPrompt}\n\nAuthoritative edit request (overrides conflicting generated directions and old section copy):\n${options.instruction.trim()}\nThe first input image is the current artwork to edit. Additional product-reference images establish the original product identity; use them to correct any identity error in the current artwork. Preserve all other current artwork content unless the edit explicitly changes it.`
+      ? `${plannedPrompt}\n\nAuthoritative edit request (overrides conflicting generated directions and old section copy):\n${options.instruction.trim()}\nThe first input image is the current artwork to edit. Additional product-reference images establish the original product identity; use them to correct any identity error in the current artwork. Preserve all other current artwork content unless the edit explicitly changes it.\n${visibleImageCopyRule}`
       : plannedPrompt;
 
     let imageAsset;

@@ -51,6 +51,7 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
   const uploaded = useRef(0);
   const chooser = useRef<HTMLInputElement>(null);
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
+  const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const canResume = run && !active && run.status !== "COMPLETED";
   const requiresRetryConsent = canResume ? needsRetryConsent(run.checkpoint) : false;
   const retryApproved = !!run && retryApprovedRunId === run.id;
@@ -130,7 +131,7 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {run?.error && <p className="text-sm text-muted-foreground">{run.error}</p>}
       {run?.status === "WAITING_INPUT" && <div className="space-y-3 rounded-2xl border p-5"><p className="font-medium">还需要一点信息</p>{run.checkpoint.questions?.map((q,i)=><p key={i} className="text-sm">{q.text}</p>)}<Textarea aria-label="补充信息" value={answer} onChange={e=>setAnswer(e.target.value)}/><div className="flex gap-2"><Button disabled={busy||!answer.trim()} onClick={()=>control("answers",{answer})}>回答并继续</Button>{!run.checkpoint.questions?.some(q=>q.blocking)&&<Button disabled={busy} variant="outline" onClick={()=>control("answers",{skip:true})}>按现有信息继续</Button>}<Link className="text-sm underline" href={`/projects/${id}/editor`}>补充图片</Link></div></div>}
-      {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], run?.status === "RUNNING")}/>}
+      {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], generating)} runActive={generating}/>}
       {social && <div className="space-y-5 rounded-2xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={()=>copy(`${social.title}\n\n${social.caption}\n\n${tags}`)}>复制全部</Button></div><div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div><div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div><p className="text-sm text-muted-foreground">{tags}</p></div>}
       <p className="text-xs text-muted-foreground">文案与图片由模型生成，发布前请核对事实、文字和画面。结果会保留在“我的作品”。</p>
     </>}

@@ -451,9 +451,10 @@ async function executeV4(runId: string) {
     if (!plan) throw new Error("规划结果为空");
     const cleanXhsCopy = input.mode === "xhs" && input.xhsPromptPack?.version === 3;
     if (cleanXhsCopy) {
+      const topic = stripCorrectiveProductCommentary(plan.productName) || "主题要点";
       const sections = plan.sections.map(section => {
         const copy = stripCorrectiveProductCommentary(section.copy);
-        const title = stripCorrectiveProductCommentary(section.title) || copy.split("\n")[0] || stripCorrectiveProductCommentary(plan!.productName) || "主题要点";
+        const title = stripCorrectiveProductCommentary(section.title) || copy.split("\n")[0] || topic;
         return { ...section, title, copy };
       });
       const post = plan.post;

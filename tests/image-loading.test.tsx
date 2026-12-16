@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProductImage } from "../components/editor/product-phone-preview";
+import { XiaohongshuGallery } from "../components/xiaohongshu/xiaohongshu-gallery";
 import { imageDisplayProgress } from "../lib/tasks/image-progress";
 import type { ImageProgress } from "../lib/detail-runs/contracts";
 const section = { id: "one", title: "商品头图", type: "HERO", order: 0 };
@@ -34,4 +35,17 @@ test("single image edits animate after navigation while stale or finished reques
   assert.equal(imageDisplayProgress([], false, tasks, undefined, 2_000_000).length, 0);
   assert.equal(imageDisplayProgress([], false, [{ ...tasks[0], status: "SUCCESS" }]).length, 0);
   assert.equal(imageDisplayProgress([], false, [], "immediate")[0].sectionId, "immediate");
+});
+
+test("Xiaohongshu gallery animates queued and generating cards during a run", () => {
+  const sections = [section, { id: "queued", title: "内页" }, { id: "saved", title: "成图", imageUrl: "/saved.png" }, { id: "uncertain", title: "结果待确认" }];
+  const progress: ImageProgress[] = [...pending, { sectionId: "uncertain", title: "结果待确认", state: "uncertain", correctionCount: 0 }];
+  const render = (active: boolean) => renderToStaticMarkup(<XiaohongshuGallery projectId="test" sections={sections} progress={imageDisplayProgress(progress, active)} runActive={active}/>);
+  const active = render(true);
+  assert.match(active, /aria-label="正在生成图片" aria-busy="true"/);
+  assert.match(active, /aria-label="等待生成" aria-busy="true"/);
+  assert.equal(active.match(/aria-busy="true"/g)?.length, 2);
+  assert.match(active, /src="\/saved.png"/);
+  assert.match(active, /生成结果待确认/);
+  assert.doesNotMatch(render(false), /aria-busy="true"/);
 });

@@ -13,7 +13,7 @@ Turn product photos into hero images and detail pages, translate existing images
 | One-click detail page | Up to 10 hero images and 20 detail images per set, with at least one image total. Edit individual images, revisit saved versions, and export a ZIP or a stitched detail image |
 | Batch generation | Submit product folders and follow each product as a separate project |
 | Image translation | Translate one image, a set, or a folder. Each target language saves separately, with side-by-side comparison |
-| Xiaohongshu (RED) | Create 1–8 portrait cards, five by default, with a title, caption, and hashtags |
+| Xiaohongshu (RED) | Create 1–8 portrait cards, five by default, with a title, caption, and hashtags. Queued and generating cards show animated placeholders |
 
 Platform presets guide the visuals and copy. Download the finished work and publish it through your own account.
 

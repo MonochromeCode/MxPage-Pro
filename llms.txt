@@ -86,6 +86,7 @@
 - What it does: turn product reference images and known facts into hero images, detail panels, translated product images and Xiaohongshu / RED posts; export images, ZIPs and stitched detail images.
 - Xiaohongshu: 1–8 portrait cards, five built-in layout prompt styles with per-task snapshots, and thumbnail/full-image gallery navigation. Explicit user style preferences take priority and existing tasks keep their saved prompts. The task page links to API call history and requires consent before retrying requests with uncertain outcomes.
 - New multi-card Xiaohongshu tasks use the first saved cover as a visual style reference for generation, resume, and inner-card repainting when the image model accepts references. Inner cards keep their own layouts, and original uploads remain the source for product appearance.
+- The Xiaohongshu gallery animates queued and generating cards. New captions and on-image copy omit corrective asides and preserve factual values and usage warnings.
 - Who it is for: e-commerce operators, cross-border sellers, designers and self-hosting teams. It does not publish to seller accounts or export a hosted storefront.
 - Cost and privacy: MIT-licensed source does not include model credits. Model requests send necessary images/descriptions to the configured provider; local storage does not mean offline inference. Credentials remain browser/request-local.
 - Counts: detail tasks accept 0–10 HERO plus 0–20 DETAIL, at least one total; XHS uses 1–8 portrait cards, default five.

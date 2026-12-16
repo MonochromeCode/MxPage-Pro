@@ -490,7 +490,7 @@ test("XHS freezes the requested single portrait card, saves post copy and resume
   const [width, height] = request.body.size.split("x").map(Number);
   assert.equal(width / height, 3 / 4);
   const pack = (completed.input as any).xhsPromptPack;
-  assert.equal(pack.version, 2);
+  assert.equal(pack.version, 3);
   assert.equal(pack.brief, project.description);
   const planning = calls.find(call => call.kind === "PLAN")!;
   const direction = calls.find(call => call.kind === "ART_DIRECTION")!;
@@ -509,6 +509,37 @@ test("XHS freezes the requested single portrait card, saves post copy and resume
   await resume(project.id, run!.id);
   assert.equal(calls.length, before);
   assert.deepEqual((await db.detailRun.findUniqueOrThrow({ where: { id: run!.id } })).input, completed.input);
+});
+
+test("XHS drops corrective asides before saving the post and requesting images", async () => {
+  const project = await db.project.create({ data: { name: "成分来源", description: "生成1张图，介绍天然来源成分占98%", platform: "xiaohongshu", style: "generic_clean" } });
+  const fact = "天然来源成分占 98%。";
+  const aside = "这是包装对成分来源比例的表述。不是清洁率，也不是美白率。";
+  const warning = "避免接触眼睛。";
+  respond = async call => {
+    if (call.kind === "PLAN") {
+      const mockPlan = plan(0, 1);
+      mockPlan.sections[0].copy = `${fact}\n${aside}\n${warning}`;
+      return completion({ ...mockPlan, contentCoverage: [], post: { title: "成分来源", caption: `${fact}${aside}\n\n${warning}`, hashtags: ["成分", "包装", "日常"], language: "zh-CN" } });
+    }
+    if (call.kind === "ART_DIRECTION") {
+      const direction = art(call.input.plan);
+      direction.sections[0].prompt += `。\n${aside}`;
+      direction.sections[0].textBlocks.push({ ...direction.sections[0].textBlocks[0], role: "footnote", text: aside });
+      return completion(direction);
+    }
+    return success(call);
+  };
+  const run = await runtime.runWithProviderCredentials(credentials, () => service.createV4DetailRun(project.id, { mode: "xhs", idempotencyKey: randomUUID(), quality: "low" }, credentials));
+  assert.equal((await settled(run!.id)).status, "COMPLETED");
+  const saved = await db.project.findUniqueOrThrow({ where: { id: project.id }, include: { sections: true } });
+  assert.equal((saved.modelSnapshot as any).socialPost.caption, `${fact}\n\n${warning}`);
+  const prompt = calls.find(call => call.kind === "GENERATE")!.body.prompt;
+  for (const text of [saved.sections[0].copy, saved.sections[0].visualPrompt, prompt]) {
+    assert.doesNotMatch(text, /包装对成分来源比例的表述|不是清洁率|不是美白率/);
+    assert.match(text, /天然来源成分占 98%/);
+    assert.match(text, /避免接触眼睛/);
+  }
 });
 
 test("XHS waits for the cover and keeps its reference across interrupted inner pages", async () => {

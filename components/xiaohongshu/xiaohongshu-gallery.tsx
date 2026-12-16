@@ -12,21 +12,26 @@ import type { ImageProgress } from "@/lib/detail-runs/contracts";
 export type XhsGallerySection = Pick<PreviewSection, "id" | "title" | "imageUrl" | "currentImageAssetId" | "currentImageAsset">;
 const previewSection = (section: XhsGallerySection): PreviewSection => ({ ...section, type: "CUSTOM", order: 0 });
 
-function GalleryImage({ section, progress, original = false }: {
-  section: XhsGallerySection; progress: ImageProgress[]; original?: boolean;
+function GalleryImage({ section, progress, runActive, original = false }: {
+  section: XhsGallerySection; progress: ImageProgress[]; runActive: boolean; original?: boolean;
 }) {
   const [failedUrl, setFailedUrl] = useState<string>();
+  const state = progress.find(item => item.sectionId === section.id)?.state;
+  if (!section.imageUrl && runActive && state !== "uncertain") {
+    const label = state === "generating" ? "正在生成图片" : state === "generated" || state === "checked" ? "正在加载图片" : "等待生成";
+    return <div className="aspect-[3/4] w-full max-w-xs"><ImageGenerationLoading className="min-h-0" label={label}/></div>;
+  }
   if (!section.imageUrl) return <div className="w-full max-w-xs"><ProductImage section={previewSection(section)} progress={progress}/></div>;
   if (failedUrl === section.imageUrl) return <div role="status" className="flex h-full min-h-24 flex-col items-center justify-center gap-2 p-3 text-center text-xs text-muted-foreground"><ImageOff size={24}/>图片加载失败，可下载原图或刷新页面。</div>;
   return <>
     <img src={section.imageUrl} alt={section.title} onError={() => setFailedUrl(section.imageUrl!)}
       className={original ? "block max-w-none shrink-0" : "block h-full w-full object-contain"}/>
-    {progress.some(item => item.sectionId === section.id && item.state === "generating") && <ImageGenerationLoading overlay label="正在更新图片"/>}
+    {state === "generating" && <ImageGenerationLoading overlay label="正在更新图片"/>}
   </>;
 }
 
-export function XiaohongshuGallery({ projectId, sections, progress }: {
-  projectId: string; sections: XhsGallerySection[]; progress: ImageProgress[];
+export function XiaohongshuGallery({ projectId, sections, progress, runActive }: {
+  projectId: string; sections: XhsGallerySection[]; progress: ImageProgress[]; runActive: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [original, setOriginal] = useState(false);
@@ -50,9 +55,9 @@ export function XiaohongshuGallery({ projectId, sections, progress }: {
         <button type="button" aria-label={`查看第 ${i + 1} 页：${section.title}`} aria-haspopup="dialog"
           onClick={event => { trigger.current = event.currentTarget; select(section.id); }}
           className="group relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-xl border bg-muted/40 transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-          <GalleryImage section={section} progress={progress}/>
-          <span className="absolute left-2 top-2 rounded-md bg-black/65 px-2 py-1 text-xs tabular-nums text-white">{String(i + 1).padStart(2, "0")}</span>
-          <span aria-hidden="true" className="absolute bottom-2 right-2 rounded-full bg-black/65 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Expand size={15}/></span>
+          <GalleryImage section={section} progress={progress} runActive={runActive}/>
+          <span className="absolute left-2 top-2 z-20 rounded-md bg-black/65 px-2 py-1 text-xs tabular-nums text-white">{String(i + 1).padStart(2, "0")}</span>
+          <span aria-hidden="true" className="absolute bottom-2 right-2 z-20 rounded-full bg-black/65 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Expand size={15}/></span>
         </button>
         <p className="line-clamp-2 text-sm leading-5" title={section.title}>{section.title}</p>
       </div>)}
@@ -74,7 +79,7 @@ export function XiaohongshuGallery({ projectId, sections, progress }: {
             </div>
             <div key={`${selected.id}:${original}`} className="min-h-0 flex-1 overflow-auto bg-muted/40" role="region" aria-label={original ? "原图，可滚动查看" : "当前大图"} tabIndex={original ? 0 : undefined}>
               <div className={original ? "relative flex min-h-full w-max min-w-full items-center justify-center p-3" : "relative flex h-full items-center justify-center p-3 sm:p-5"}>
-                <GalleryImage key={selected.id} section={selected} progress={progress} original={original}/>
+                <GalleryImage key={selected.id} section={selected} progress={progress} runActive={runActive} original={original}/>
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 sm:px-5">

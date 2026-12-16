@@ -166,6 +166,9 @@ before(async () => {
         body.messages = [{ role: "system", content: body.instructions }, { role: "user", content: [{ type: "text", text: body.input[0].content[0].text }] }];
         body.response_format = { type: "json_schema", json_schema: body.text.format };
       }
+      if (body.messages?.[0]?.content === "Return strict JSON only.") {
+        return completion({ finalPrompt: "Keep the layout and refine the illustration.", analysisSummary: "", negativePrompt: "", qualityChecklist: [] });
+      }
       assert.ok(["gpt-6-luna", "text-B", "vision-B"].includes(body.model)); assert.equal(body.tools, undefined); assert.equal(body.response_format.type, "json_schema");
       assertStrictResponseSchema(body.response_format.json_schema.schema);
       const system = body.messages[0].content;
@@ -487,7 +490,7 @@ test("XHS freezes the requested single portrait card, saves post copy and resume
   const [width, height] = request.body.size.split("x").map(Number);
   assert.equal(width / height, 3 / 4);
   const pack = (completed.input as any).xhsPromptPack;
-  assert.equal(pack.version, 1);
+  assert.equal(pack.version, 2);
   assert.equal(pack.brief, project.description);
   const planning = calls.find(call => call.kind === "PLAN")!;
   const direction = calls.find(call => call.kind === "ART_DIRECTION")!;
@@ -506,6 +509,70 @@ test("XHS freezes the requested single portrait card, saves post copy and resume
   await resume(project.id, run!.id);
   assert.equal(calls.length, before);
   assert.deepEqual((await db.detailRun.findUniqueOrThrow({ where: { id: run!.id } })).input, completed.input);
+});
+
+test("XHS waits for the cover and keeps its reference across interrupted inner pages", async () => {
+  const project = await db.project.create({ data: { name: "XHS cover", description: "桌面整理，生成3张图", platform: "xiaohongshu", style: "generic_clean" } });
+  const post = { title: "桌面留白", caption: "收好线材，归位文具，留出工作区。", hashtags: ["桌面整理", "生活", "收纳"], language: "zh-CN" };
+  const coverGate = deferred();
+  let failInner = true;
+  respond = async call => {
+    if (call.kind === "PLAN") return completion({ ...plan(0, 3), contentCoverage: [], post });
+    if (call.kind === "GENERATE" && call.index === 0) await coverGate.promise;
+    if (call.kind === "GENERATE" && call.index === 2 && failInner) throw new TypeError("fetch failed");
+    return success(call);
+  };
+  const run = await runtime.runWithProviderCredentials(credentials, () => service.createV4DetailRun(project.id, { mode: "xhs", idempotencyKey: randomUUID(), quality: "low" }, credentials));
+  await until(() => count("GENERATE") === 1);
+  const coverCall = calls.find(call => call.kind === "GENERATE")!;
+  assert.equal(coverCall.index, 0);
+  assert.match(coverCall.url, /\/images\/generations$/);
+  coverGate.resolve();
+  const partial = await settled(run!.id);
+  assert.equal(partial.status, "PARTIAL");
+  const checkpoint = cpOf(partial);
+  assert.equal(checkpoint.xhsCoverAssetId, checkpoint.images[0].assetId);
+  assert.ok(checkpoint.xhsCoverAssetId);
+  const coverAsset = await db.productAsset.findUniqueOrThrow({ where: { id: checkpoint.xhsCoverAssetId } });
+  const expectedCover = await sharp(await storage.readStorageFile(coverAsset.filePath)).rotate().png().toBuffer();
+  const verifyInner = async (call: Call) => {
+    assert.match(call.url, /\/images\/edits$/);
+    assert.match(String(call.body.get("prompt")), /最后一张参考图是本组封面/);
+    const coverPart = call.body.get("image") as Blob;
+    assert.deepEqual(Buffer.from(await coverPart.arrayBuffer()), expectedCover);
+  };
+  for (const call of calls.filter(call => call.kind === "GENERATE" && call.index !== 0)) await verifyInner(call);
+  const innerSection = await db.pageSection.findUniqueOrThrow({ where: { id: checkpoint.images[1].sectionId } });
+  assert.equal((innerSection.editableData as any).xhsCoverAssetId, checkpoint.xhsCoverAssetId);
+
+  const before = calls.length;
+  await resume(project.id, run!.id);
+  assert.equal(calls.length, before);
+  failInner = false;
+  const complete = await resume(project.id, run!.id, true);
+  const resumedCalls = calls.slice(before);
+  assert.equal(complete.status, "COMPLETED");
+  assert.equal(resumedCalls.length, 1);
+  assert.equal(resumedCalls[0].index, 2);
+  await verifyInner(resumedCalls[0]);
+  assert.equal(cpOf(complete).xhsCoverAssetId, checkpoint.xhsCoverAssetId);
+
+  const currentProject = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  await db.project.update({ where: { id: project.id }, data: {
+    modelSnapshot: { ...(currentProject.modelSnapshot as object), previewConfig: { quality: "low" } },
+  } });
+  const { editSectionImage } = await import("../lib/services/generation-service");
+  await runtime.runWithProviderCredentials(credentials, () => editSectionImage(project.id, innerSection.id, {
+    editMode: "repaint", instruction: "让线条更细",
+  }));
+  const repaint = calls.at(-1)!;
+  assert.match(repaint.url, /\/images\/edits$/);
+  assert.match(String(repaint.body.get("prompt")), /最后一张参考图是本组封面[\s\S]*让线条更细/);
+  const repaintRefs = repaint.body.getAll("image[]") as Blob[];
+  assert.equal(repaintRefs.length, 2);
+  assert.deepEqual(Buffer.from(await repaintRefs[1].arrayBuffer()), await storage.readStorageFile(coverAsset.filePath));
+  const [width, height] = String(repaint.body.get("size")).split("x").map(Number);
+  assert.equal(width / height, 3 / 4);
 });
 
 test("XHS defaults and count bounds are resolved locally before model calls", async () => {

@@ -14,7 +14,7 @@ import { runWithProviderCredentials, type RequestProviderCredentials } from "@/l
 import { readStorageFile, saveGeneratedImage } from "@/lib/storage/asset-manager";
 import { detailRunInputSchema, socialPostSchema, type DetailRunInput } from "./contracts";
 import { xhsImageCount } from "./xhs";
-import { createXhsPromptPack, withXhsVisualMaster, type XhsPromptPack } from "./xhs-rules";
+import { createXhsPromptPack, withXhsVisualMaster, xhsCoverReferenceInstruction, type XhsPromptPack } from "./xhs-rules";
 import { invokeStructured } from "./structured-model";
 import { InvalidStoryboard, storyboardIssue } from "./storyboard-validation";
 import { normalizeTypesetting, type V4TextBlock } from "./typesetting-v4";
@@ -79,6 +79,7 @@ export type V4Checkpoint = {
   requests?: Record<string, RequestProgress>;
   retryAuthorized?: string[];
   recoverImagesOnly?: boolean;
+  xhsCoverAssetId?: string;
   setReviewGroups?: Record<string, { assetIds: string[]; result: z.infer<typeof setReviewSchema> }>;
   setReviewAssetIds?: string[];
   contentRepairRequested?: boolean;
@@ -588,7 +589,7 @@ async function executeV4(runId: string) {
     await begin("GENERATE");
     if (cp.lastError?.stage === "GENERATE") cp.lastError = undefined;
     const settings = (input.imageSettings || {}) as { size?: string; background?: "auto" | "opaque" | "transparent"; outputFormat?: "png" | "jpeg" | "webp"; outputCompression?: number; moderation?: "auto" | "low" };
-    const renderOne = async (progress: V4Checkpoint["images"][number], section: typeof sections[number]) => {
+    const renderOne = async (progress: V4Checkpoint["images"][number], section: typeof sections[number], cover?: { assetId: string; image?: string }) => {
       if (progress.assetId) return;
       const key = `GENERATE:${section.id}`;
       const upstreamTask = cp.requests![key]?.upstreamTask;
@@ -600,17 +601,19 @@ async function executeV4(runId: string) {
       progress.state = "generating"; await persist(`GENERATE:${section.title}`);
       try {
         await requestOnce(key, async requestId => {
-          const source = cp.requests![key].resultSource ?? await adapter.generateImageOnce({ model: section.type === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, prompt: section.visualPrompt, quality: input.quality, background: settings.background, outputFormat: settings.outputFormat, outputCompression: settings.outputCompression, moderation: settings.moderation, ...(settings.size && settings.size !== "auto" ? { size: settings.size } : { aspectRatio: section.type === "HERO" ? "1:1" : "3:4" }), referenceImages: visualImages, timeoutMs: 180000, monitor: { projectId, sectionId: section.id, runId, operation: "v4_image_generation" },
+          const prompt = cover ? `${section.visualPrompt}\n\n${xhsCoverReferenceInstruction}` : section.visualPrompt;
+          const referenceImages = cover?.image ? [...visualImages, cover.image] : visualImages;
+          const source = cp.requests![key].resultSource ?? await adapter.generateImageOnce({ model: section.type === "HERO" ? input.heroModelId || input.imageModelId : input.imageModelId, prompt, quality: input.quality, background: settings.background, outputFormat: settings.outputFormat, outputCompression: settings.outputCompression, moderation: settings.moderation, ...(settings.size && settings.size !== "auto" ? { size: settings.size } : { aspectRatio: section.type === "HERO" ? "1:1" : "3:4" }), referenceImages, timeoutMs: 180000, monitor: { projectId, sectionId: section.id, runId, operation: "v4_image_generation" },
             upstreamTask: cp.requests![key].upstreamTask,
             onUpstreamTask: async task => { cp.requests![key].upstreamTask = task; await persist(); },
             beforeSubmit: async () => { if (cp.recoverImagesOnly) throw new Error("仅恢复已有图片，禁止提交新的生图请求。"); await lease.assertActive(); },
           });
           if (source.url) { cp.requests![key].resultSource = { url: source.url }; await persist(); }
-          const asset = await saveGeneratedImage({ projectId, sectionId: section.id, prompt: section.visualPrompt, source, metadata: { runId, requestId, workflowVersion: 4 } });
+          const asset = await saveGeneratedImage({ projectId, sectionId: section.id, prompt, source, metadata: { runId, requestId, workflowVersion: 4, ...(cover ? { xhsCoverAssetId: cover.assetId } : {}) } });
           await lease.transaction(async tx => {
             const last = await tx.sectionVersion.findFirst({ where: { sectionId: section.id }, orderBy: { versionNumber: "desc" } });
             await tx.sectionVersion.updateMany({ where: { sectionId: section.id }, data: { isActive: false } });
-            await tx.sectionVersion.create({ data: { sectionId: section.id, imageAssetId: asset.id, versionNumber: (last?.versionNumber ?? 0) + 1, promptSnapshot: { prompt: section.visualPrompt }, copySnapshot: { copy: section.copy }, isActive: true } });
+            await tx.sectionVersion.create({ data: { sectionId: section.id, imageAssetId: asset.id, versionNumber: (last?.versionNumber ?? 0) + 1, promptSnapshot: { prompt }, copySnapshot: { copy: section.copy }, isActive: true } });
             await tx.pageSection.update({ where: { id: section.id }, data: { currentImageAssetId: asset.id, status: "SUCCESS" } });
           }, true);
           return asset;
@@ -624,10 +627,30 @@ async function executeV4(runId: string) {
     };
     const hero = cp.images.find(i => sections.find(s => s.id === i.sectionId)?.type === "HERO");
     if (hero) await renderOne(hero, sections.find(s => s.id === hero.sectionId)!);
-    const details = cp.images.filter(i => i !== hero && !i.assetId);
+    const imageCapabilities = imageContext.provider.models.find(model => model.modelId === input.imageModelId)?.capabilities;
+    const canUseCoverReference = Boolean(imageCapabilities?.image_edit) && imageCapabilities?.real_image_edit !== false;
+    const useCover = input.mode === "xhs" && input.xhsPromptPack?.version === 2 && sections.length > 1 && (cp.xhsCoverAssetId || canUseCoverReference);
+    const cover = useCover ? cp.images[0] : undefined;
+    if (cover) await renderOne(cover, sections[0]);
+    if (cover?.assetId && !cp.xhsCoverAssetId) {
+      const xhsCoverAssetId = cover.assetId;
+      await lease.transaction(async tx => {
+        for (const section of sections.slice(1)) {
+          const stored = await tx.pageSection.findUniqueOrThrow({ where: { id: section.id }, select: { editableData: true } });
+          await tx.pageSection.update({ where: { id: section.id }, data: { editableData: json({ ...(stored.editableData as object || {}), xhsCoverAssetId }) } });
+        }
+        cp.xhsCoverAssetId = xhsCoverAssetId;
+        await tx.detailRun.update({ where: { id: runId }, data: { checkpoint: json(cp) } });
+      });
+    }
+    const details = cp.images.filter(i => i !== hero && i !== cover && !i.assetId && (!cover || Boolean(cp.xhsCoverAssetId)));
+    const coverReference = cp.xhsCoverAssetId && details.length ? {
+      assetId: cp.xhsCoverAssetId,
+      image: cp.recoverImagesOnly ? undefined : await imageData(cp.xhsCoverAssetId, projectId),
+    } : undefined;
     for (let index = 0; index < details.length; index += 2) {
       await lease.assertActive();
-      const results = await Promise.allSettled(details.slice(index, index + 2).map(i => renderOne(i, sections.find(s => s.id === i.sectionId)!)));
+      const results = await Promise.allSettled(details.slice(index, index + 2).map(i => renderOne(i, sections.find(s => s.id === i.sectionId)!, coverReference)));
       const failure = results.find(result => result.status === "rejected");
       if (failure?.status === "rejected") throw failure.reason;
     }

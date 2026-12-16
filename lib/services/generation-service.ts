@@ -27,6 +27,7 @@ import { normalizeContentLanguage, type ContentLanguage } from "@/lib/utils/cont
 import { buildDefaultVisualStyleGuide, readVisualStyleGuide } from "@/lib/utils/visual-style-guide";
 import { sectionTypeLabels } from "@/types/domain";
 import { publishableImageCopy, visibleImageCopyRule } from "@/lib/ai/prompts/image-copy";
+import { xhsCoverReferenceInstruction } from "@/lib/detail-runs/xhs-rules";
 
 const svgLayoutSchema = z.object({
   headline: z.string().min(1),
@@ -234,6 +235,11 @@ function mergeReferenceAssets(projectAssets: AssetRecord[], explicitReferenceAss
   return merged.filter((asset, index, list) => list.findIndex((entry) => entry.id === asset.id) === index);
 }
 
+function xhsSectionCover(section: PageSection, assets: ProductAsset[]) {
+  const assetId = (section.editableData as { xhsCoverAssetId?: string } | null)?.xhsCoverAssetId;
+  return assetId ? assets.find(asset => asset.id === assetId && asset.type === "GENERATED" && asset.sectionId !== section.id) : undefined;
+}
+
 async function resolveReferenceAssets(referenceAssetIds: string[]) {
   if (!referenceAssetIds.length) {
     return [];
@@ -286,7 +292,7 @@ async function generateWithFallback(params: {
   adapter: AdapterContext;
   candidateModels: string[];
   prompt: string;
-  size: string;
+  size?: string;
   aspectRatio: SectionImageAspectRatio;
   referenceImages: string[];
   projectId: string;
@@ -338,7 +344,7 @@ async function editWithFallback(params: {
   candidateModels: string[];
   prompt: string;
   image: string;
-  size: string;
+  size?: string;
   aspectRatio: SectionImageAspectRatio;
   referenceImages: string[];
   projectId: string;
@@ -611,22 +617,25 @@ async function generateSectionImageInternal(
     const generationSettings = getGenerationSettings(project);
     const visualStyleGuide = getProjectVisualStyleGuide(project);
     const generationRequirements = readGenerationRequirements(project.analysis?.normalizedResult);
-    const sectionAspectRatio = getSectionAspectRatio(section, generationSettings.imageAspectRatio);
-    const outputSize = getOutputSize(sectionAspectRatio);
     const modelCandidates = buildImageModelCandidates(provider, { ...options, role: section.type === "HERO" ? "hero" : "detail" });
     const selectedModel = modelCandidates[0] ?? null;
     const explicitReferenceAssets = await resolveReferenceAssets(options?.referenceAssetIds ?? []);
-    const effectiveReferenceAssets = mergeReferenceAssets(
-      project.assets as AssetRecord[],
-      explicitReferenceAssets as AssetRecord[],
+    const imageCapabilities = provider.models.find(model => model.modelId === selectedModel)?.capabilities;
+    const cover = imageCapabilities?.image_edit && imageCapabilities.real_image_edit !== false ? xhsSectionCover(section, project.assets) : undefined;
+    const sectionAspectRatio = cover ? "3:4" : getSectionAspectRatio(section, generationSettings.imageAspectRatio);
+    const outputSize = cover ? undefined : getOutputSize(sectionAspectRatio);
+    const productReferences = mergeReferenceAssets(
+      cover ? project.assets.filter(asset => asset.type !== "GENERATED") : project.assets,
+      explicitReferenceAssets.filter(asset => asset.id !== cover?.id),
     );
-    const referenceImages = await Promise.all(effectiveReferenceAssets.map((asset) => assetToDataUrl(asset)));
+    const effectiveReferenceAssets = cover ? [...productReferences, cover] : productReferences;
+    const referenceImages = await Promise.all(productReferences.map(asset => assetToDataUrl(asset)));
     await assertTaskNotCanceled(task.id);
 
     const basePrompt = options?.regenerate
       ? buildRegenerationPrompt(
           section,
-          effectiveReferenceAssets as ProductAsset[],
+          productReferences as ProductAsset[],
           sectionAspectRatio,
           generationSettings.contentLanguage,
           generationRequirements,
@@ -634,13 +643,13 @@ async function generateSectionImageInternal(
         )
       : buildSectionImagePrompt(
           section,
-          effectiveReferenceAssets as ProductAsset[],
+          productReferences as ProductAsset[],
           sectionAspectRatio,
           generationSettings.contentLanguage,
           generationRequirements,
           project.platform,
         );
-    const prompt = await buildVisualPromptWithAgent({
+    const plannedPrompt = await buildVisualPromptWithAgent({
       mode: "ecommerce_section",
       title: section.title,
       goal: section.goal,
@@ -649,7 +658,7 @@ async function generateSectionImageInternal(
       aspectRatio: sectionAspectRatio,
       contentLanguage: generationSettings.contentLanguage,
       referenceImages,
-      referenceAssets: effectiveReferenceAssets as ProductAsset[],
+      referenceAssets: productReferences,
       productContext: project.analysis?.normalizedResult ?? project.modelSnapshot ?? null,
       visualStyleGuide,
       projectId,
@@ -657,6 +666,8 @@ async function generateSectionImageInternal(
       operation: options?.regenerate ? "visual_prompt_agent_regenerate_section" : "visual_prompt_agent_generate_section",
       signal: taskSignal,
     });
+    const prompt = cover ? `${plannedPrompt}\n\n${xhsCoverReferenceInstruction}` : plannedPrompt;
+    if (cover) referenceImages.push(await assetToDataUrl(cover));
     await assertTaskNotCanceled(task.id);
 
     let imageAsset;
@@ -873,8 +884,6 @@ export async function editSectionImage(
   const generationSettings = getGenerationSettings(project);
   const visualStyleGuide = getProjectVisualStyleGuide(project);
   const generationRequirements = readGenerationRequirements(project.analysis?.normalizedResult);
-  const sectionAspectRatio = getSectionAspectRatio(section, generationSettings.imageAspectRatio);
-  const outputSize = getOutputSize(sectionAspectRatio);
   const modelCandidates = buildImageModelCandidates(provider, {
     preferredModelId: options?.preferredModelId,
     edit: true,
@@ -883,7 +892,14 @@ export async function editSectionImage(
   const selectedModel = modelCandidates[0] ?? null;
   const editMode = options?.editMode ?? "repaint";
   const explicitReferenceAssets = await resolveReferenceAssets(options?.referenceAssetIds ?? []);
-  const productReferenceAssets = mergeReferenceAssets(project.assets as AssetRecord[], explicitReferenceAssets as AssetRecord[]);
+  const cover = editMode === "repaint" ? xhsSectionCover(section, project.assets) : undefined;
+  const sectionAspectRatio = cover ? "3:4" : getSectionAspectRatio(section, generationSettings.imageAspectRatio);
+  const outputSize = cover ? undefined : getOutputSize(sectionAspectRatio);
+  const productReferenceAssets = mergeReferenceAssets(
+    cover ? project.assets.filter(asset => asset.type !== "GENERATED") : project.assets,
+    explicitReferenceAssets.filter(asset => asset.id !== cover?.id),
+  );
+  const effectiveReferenceAssetIds = [...productReferenceAssets.map(asset => asset.id), ...(cover ? [cover.id] : [])];
   const baseImage = await assetToDataUrl(section.currentImageAsset as AssetRecord);
   const referenceImages = editMode === "translate" ? [] : await Promise.all(
     productReferenceAssets
@@ -914,7 +930,7 @@ export async function editSectionImage(
       modelCandidates,
       baseImageAssetId: section.currentImageAssetId,
       referenceAssetIds: options?.referenceAssetIds ?? [],
-      effectiveReferenceAssetIds: productReferenceAssets.map((asset) => asset.id),
+      effectiveReferenceAssetIds,
       allowSvgFallback: generationSettings.allowSvgFallback,
     },
   });
@@ -937,7 +953,7 @@ export async function editSectionImage(
     const promptWithInstruction = options?.instruction?.trim()
       ? `${basePrompt}\n\nUser requested edit (follow this request while preserving the product identity and all unsupported facts):\n${options.instruction.trim()}`
       : basePrompt;
-    const plannedPrompt = editMode === "translate" ? buildTranslationPrompt(effectiveContentLanguage, options?.instruction) : await buildVisualPromptWithAgent({
+    const basePlannedPrompt = editMode === "translate" ? buildTranslationPrompt(effectiveContentLanguage, options?.instruction) : await buildVisualPromptWithAgent({
       mode: "image_edit",
       title: section.title,
       goal: section.goal,
@@ -953,6 +969,8 @@ export async function editSectionImage(
       sectionId,
       operation: editMode === "enhance" ? "visual_prompt_agent_enhance_section" : "visual_prompt_agent_repaint_section",
     });
+    const plannedPrompt = cover ? `${basePlannedPrompt}\n\n${xhsCoverReferenceInstruction}` : basePlannedPrompt;
+    if (cover) referenceImages.push(await assetToDataUrl(cover));
     // The prompt writer may omit a narrow edit or reintroduce obsolete copy.
     // Preserve the user's actual edit verbatim as the final authority.
     const prompt = editMode !== "translate" && options?.instruction?.trim()
@@ -970,7 +988,7 @@ export async function editSectionImage(
       }
 
       await prepareImageRecovery(task.id, { model: selectedModel, prompt, copy: section.copy, baseImageAssetId: section.currentImageAssetId,
-        metadata: { mode: "image_api", editMode, targetLanguage: editMode === "translate" ? effectiveContentLanguage : undefined, baseImageAssetId: section.currentImageAssetId, sourceReferenceAssetIds: productReferenceAssets.map(asset => asset.id) } });
+        metadata: { mode: "image_api", editMode, targetLanguage: editMode === "translate" ? effectiveContentLanguage : undefined, baseImageAssetId: section.currentImageAssetId, sourceReferenceAssetIds: effectiveReferenceAssetIds } });
       const generation = editMode === "translate" ? {
         model: selectedModel,
         generated: await trackedImageRequest(task.id, () => adapter.generateImageOnce({ model: selectedModel, prompt, referenceImages: [baseImage], size: "auto", quality: generationSettings.quality, timeoutMs: 180000, monitor: { projectId, sectionId, operation: "translate_section_image" },
@@ -1003,7 +1021,7 @@ export async function editSectionImage(
           editMode,
           targetLanguage: editMode === "translate" ? effectiveContentLanguage : undefined,
           baseImageAssetId: section.currentImageAssetId,
-          sourceReferenceAssetIds: productReferenceAssets.map((asset) => asset.id),
+          sourceReferenceAssetIds: effectiveReferenceAssetIds,
           primaryReferenceAssetId: productReferenceAssets[0]?.id ?? null,
         },
       });

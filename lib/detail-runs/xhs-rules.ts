@@ -51,11 +51,19 @@ Use the same palette, typography, safe margins, line weight and illustration/pho
 Prioritize the user's explicit style. Keep one dominant visual and a clear reading path, high-contrast text-safe areas, and distinct title/body/note scales. Do not invent text, logos, numbers, claims or charts. No placeholder text; render only the Exact copy below.
 The page-specific composition may vary, but the series visual system stays fixed.`;
 
-export type XhsPromptPack = { version: 1; brief: string; planning: string; artDirection: string; render: string };
+export type XhsPromptPack = { version: 1 | 2; brief: string; planning: string; artDirection: string; render: string };
 
 export function createXhsPromptPack(brief: string): XhsPromptPack {
-  return { version: 1, brief, planning, artDirection, render };
+  return {
+    version: 2,
+    brief,
+    planning: `${planning}\n多页笔记的首页承担封面职责，兼顾用户明确指定的首页内容。`,
+    artDirection: `${artDirection}\n多页笔记先设计封面。用它确立整组的配色、字体层级和插画或摄影处理，内页按各自任务安排版式。`,
+    render,
+  };
 }
+
+export const xhsCoverReferenceInstruction = "最后一张参考图是本组封面，仅参考它的配色、字体层级、线条和摄影或插画风格。使用本页自己的文字、主体与构图。商品外观和事实以用户原图与已确认资料为准。";
 
 export function withXhsVisualMaster(prompt: string, master: { concept?: string; palette?: string[]; typography?: string }, pack: XhsPromptPack) {
   return `${pack.render}\nSeries concept: ${master.concept || ""}\nSeries palette: ${(master.palette || []).join("; ")}\nSeries typography: ${master.typography || ""}\nPage composition:\n${prompt}`;

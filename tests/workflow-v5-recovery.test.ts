@@ -588,7 +588,7 @@ test("an unavailable image endpoint stops subsequent batches and preserves compl
 test("automatic page and sample copy uses statements even when the model returns questions", async () => {
  questionConclusion = true;
  batchReply = pages => pages.map(page => ({ ...page, copyBlocks: page.copyBlocks.map((block: { role: string; text: string }) =>
-   block.role === "headline" ? { ...block, text: "如何选购？" } : block.role === "body" ?
+   block.role === "headline" ? { ...block, text: "这难道不是更好的选择" } : block.role === "body" ?
      { ...block, text: `怎么使用？${block.text}` } : block) }));
  let run = await confirmCard(await start(1, 2, "WAITING_IDENTITY", false, true, 1, true));
  assert.equal(run.status, "WAITING_PROMPTS", run.error || "");
@@ -599,6 +599,7 @@ test("automatic page and sample copy uses statements even when the model returns
  assert.equal(reviewed(0)[0].text, "容量");
  assert.ok(reviewed(0).some(block => block.role === "body" && block.text.includes("从备餐台面到餐桌")));
  assert.ok(cp.promptReview!.pages.every((_, index) => reviewed(index).every(block => !/[?？]/.test(block.text))));
+ assert.ok(cp.promptReview!.pages.every((_, index) => reviewed(index).every(block => !block.text.includes("难道"))));
  run = await approvePrompts(run);
  cp = cpOf(run);
  await control(run, "sample-feedback", { revision: cp.samples.revision, confirmationId: randomUUID(),
@@ -818,9 +819,23 @@ test("orphan raw recovery and local composition require no provider credentials"
 });
 
 test("image-model direct sample prompt revision sends exact copy with only one image request",async()=>{
- let run=await start(0,1,"WAITING_IDENTITY",false,true,1,true);run=await confirmCard(run);run=await approvePrompts(run);
+ let run=await start(0,1,"WAITING_IDENTITY",false,true,1,true);run=await confirmCard(run);
+ const review = cpOf(run).promptReview!;
+ const beforeConfirmation = calls.length;
+ for (const line of ["标题：这难道不是更好的选择", "正文：会不会更耐用"]) {
+   await assert.rejects(control(run, "confirm-prompts", {
+     revision: review.revision, confirmationId: randomUUID(),
+     pages: review.pages.map(page => ({ ...page, prompt: page.prompt + "\n" + line })),
+   }), /第 1 页图上文案/);
+ }
+ assert.equal(calls.length, beforeConfirmation);
+ run=await approvePrompts(run);
  const cp=cpOf(run),index=cp.samples.indexes[0],image=cp.images.find(i=>i.index===index)!,before=calls.length;
  const prompt=cp.promptReview!.pages.find(p=>p.sectionId===image.sectionId)!.prompt+"\n用户明确的场景修订";
+ const invalidPrompt = prompt.replace(/^headline：.*$/m, "headline：到底能不能用很久");
+ assert.notEqual(invalidPrompt, prompt);
+ await assert.rejects(control(run,"revise-samples",{revision:cp.samples.revision,confirmationId:randomUUID(),authorizePaid:true,pages:[{index,prompt:invalidPrompt,direction:cp.directions[index]}]}),/第 1 页图上文案/);
+ assert.equal(calls.length,before);
  await control(run,"revise-samples",{revision:cp.samples.revision,confirmationId:randomUUID(),authorizePaid:true,pages:[{index,prompt,direction:cp.directions[index]}]});
  run=await settle(run.id);assert.equal(run.status,"WAITING_SAMPLE_APPROVAL",run.error || "");
  assert.deepEqual(calls.slice(before),["image"],"direct copy editing must not add a planning/feedback request");

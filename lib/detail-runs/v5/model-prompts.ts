@@ -7,6 +7,7 @@ import { imageCopyRelations, imageCopySection } from "./image-prompt-copy";
 import { productIntroductionRules } from "./brand-voice";
 import { editorialRules, editorialFrameInstruction, editorialIdentityObservationRules, narrativeCopyRules } from "./editorial";
 import { conciseProductObservation, productObservationRules } from "../product-observations";
+import { declarativePageHeading, needsCopyRewrite } from "./declarative-copy";
 
 export const MODEL_TEMPLATE_VERSION="commerce-image-layout-v5.4.1";
 export const modelDesignRules=experienceRules.split("\n").filter(line=>!line.includes("本地文字块")).join("\n")+`
@@ -108,14 +109,16 @@ export function compileModelPrompt(brief:ProductBrief,strategy:CreativeStrategy,
   if(issues.length)throw new PageContentError(issues);
   const page=strategy.pages[direction.index],v=strategy.visualSystem;
   if(!page || !direction.copyBlocks?.length)throw new Error("缺少本页完整图文方案");
-  const facts = brief.facts.map(fact => `${conciseProductObservation(fact.label)}：${conciseProductObservation(fact.value)}`).join("；");
+  const facts = brief.facts.filter(fact => !needsCopyRewrite(fact.label) && !needsCopyRewrite(fact.value))
+    .map(fact => `${conciseProductObservation(fact.label)}：${conciseProductObservation(fact.value)}`).join("；");
   return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部已确认文案由图像模型一体完成。
 ${identityReferenceInstruction(undefined,identity)}
 新增文字以「以下文案实际绘入图片」段落为准，商品照片中的原有印字除外。内部买家问题只用于理解产品，不印到成稿，也不另外添加问句或问答标题。
+不得另加包装宣称解读、资料核验结论或推测的效果。已确认的使用限制和必要警示按文案完整保留。
 商品身份：${brief.identity}。外观锁定：${brief.visualConstraints.join("；")}。
 已确认事实及使用范围：${facts}。不得扩写成新的产品承诺。
 统一视觉母设定：${v.identity}；色板${v.palette.join("、")}；光影${v.lighting}；材质${v.materials}；文字气质${v.typography}；贯穿元素${v.signature}。
-本页问题：${page.buyerQuestion}。主结论：${page.conclusion}。
+本页主结论：${declarativePageHeading(page, brief)}。
 主体：${direction.subject}；镜头：${direction.camera}；产品占比：${direction.productScale}；构图：${direction.composition}；场景：${direction.scene}；光线：${direction.lighting}；材质：${direction.materials}。
 辅助画面：${direction.supportingModules.join("；")}。阅读顺序：${direction.readingOrder}。
 ${imageCopyRelations(direction)}${imageCopySection(direction)}保持手机阅读清晰、完整、不遮挡商品关键部位。不要照抄参考图画外文案，不要遗漏解释、参数单位、约数、必要限定或步骤，不做事后文字覆盖层。

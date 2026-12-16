@@ -1,7 +1,7 @@
 import type { CreativeStrategy, PageDirection, ProductBrief } from "./contracts";
 import { directionIssues } from "./prompts";
 import { pageContentIssues, type PageContentRequirement } from "./page-content";
-import { declarativeDirection, declarativePageHeading, isCopyQuestion } from "./declarative-copy";
+import { declarativeDirection, declarativePageHeading, needsCopyRewrite } from "./declarative-copy";
 
 // Some gateways number each batch from zero or one, even when given absolute page indexes.
 // A partial or ambiguous batch only gets credit for explicit absolute matches.
@@ -37,7 +37,7 @@ export function completeImageDirection(brief:ProductBrief, strategy:CreativeStra
   const page = strategy.pages[index], style = strategy.visualSystem;
   if (draft) draft = declarativeDirection(draft, page, brief);
   if (draft && !pageContentIssues(draft, brief, requirement).length && !directionIssues(draft, brief).length) return draft;
-  const facts = brief.facts.filter(f => page.factIds.includes(f.id) && f.value.trim());
+  const facts = brief.facts.filter(f => page.factIds.includes(f.id) && f.value.trim() && !needsCopyRewrite(f.value));
   const direction:PageDirection = {
     index, subject:brief.identity, camera:page.visualType==="macro"?"以原图局部为主要取景":"依本页主画面取景",
     productScale:page.visualType==="scene"?"保留环境与商品的空间关系":"让本页展示对象在手机宽度仍清楚可辨",
@@ -52,7 +52,7 @@ export function completeImageDirection(brief:ProductBrief, strategy:CreativeStra
     if (block.text.trim() && !directionIssues({...direction, copyBlocks:[...blocks,block]}, brief).length) blocks.push(block);
   }
   const add = (role:"headline"|"body", text:string, factIds:string[]) => {
-    if (!text.trim() || isCopyQuestion(text) || blocks.some(b => b.text === text) || blocks.length >= 20) return;
+    if (!text.trim() || needsCopyRewrite(text) || blocks.some(b => b.text === text) || blocks.length >= 20) return;
     let id = `plan-${index}-${blocks.length}`;
     while (blocks.some(b => b.id === id)) id += "-";
     const block = {id, role, text, factIds, step:null};
@@ -64,7 +64,7 @@ export function completeImageDirection(brief:ProductBrief, strategy:CreativeStra
   }
   for (const fact of facts) add("body", fact.value, [fact.id]);
   if (!blocks.length) {
-    const fact = brief.facts.find(f => f.value.trim());
+    const fact = brief.facts.find(f => f.value.trim() && !needsCopyRewrite(f.value));
     if (fact) add("headline", fact.value, [fact.id]);
     if (!blocks.length) add("headline", "商品展示", []);
   }

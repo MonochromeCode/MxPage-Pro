@@ -4,6 +4,7 @@ import {brief,strategy,direction} from "./v5-fixtures";
 import {compileModelPrompt,modelDirectionPrompt,modelDesignRules} from "../lib/detail-runs/v5/model-prompts";
 import {pageContentRequirements,pageContentIssues} from "../lib/detail-runs/v5/page-content";
 import {conciseProductObservation} from "../lib/detail-runs/product-observations";
+import {completeImageDirection} from "../lib/detail-runs/v5/direction-batch";
 
 test("generation facts omit image and packaging source prefixes",()=>{
  assert.equal(conciseProductObservation("外盒标注：净含量 500 mL"),"净含量 500 mL");
@@ -12,6 +13,34 @@ test("generation facts omit image and packaging source prefixes",()=>{
 });
 
 function modelPage(index:number){const p=direction(index);p.copyBlocks=p.textBlocks.map(({id,role,text,factIds,step})=>({id,role,text,factIds,step}));p.textBlocks=[];p.avoid=["不虚构参数"];return p;}
+test("packaging claim assessments stay off the image while sourced limits and specifications remain", () => {
+ const s = strategy(), p = modelPage(0);
+ const guard = "清洁前先断电，机身不可浸水。";
+ const disclaimer = "「美白」是包装上的卖点，不能据此判断会白多少。";
+ const safetyAssessment = "「98% 天然来源」是盒身标示，不代表更安全或更有效。";
+ const product = { ...brief, facts: [...brief.facts,
+   { id: "packagingClaim", label: "美白", value: disclaimer, sourceId: "description", use: "specification" as const },
+   { id: "care", label: "清洁条件", value: guard, sourceId: "description", use: "operation" as const },
+ ] };
+ s.pages[0].conclusion = "包装卖点，不等于使用效果";
+ s.pages[0].factIds = ["packagingClaim", "capacity", "care"];
+ p.copyBlocks![0].text = s.pages[0].conclusion;
+ p.copyBlocks!.push(
+   { id: "unverified", role: "body", text: disclaimer, factIds: ["packagingClaim"], step: null },
+   { id: "assessment", role: "footnote", text: safetyAssessment, factIds: [], step: null },
+   { id: "caution", role: "footnote", text: guard, factIds: ["care"], step: null },
+   { id: "volume", role: "specification", text: brief.facts[0].value, factIds: ["capacity"], step: null },
+ );
+ const requirement = pageContentRequirements(s)[0];
+ const cleaned = completeImageDirection(product, s, 0, requirement, p);
+ assert.equal(cleaned.copyBlocks![0].text, "容量");
+ assert.equal(cleaned.copyBlocks!.find(block => block.id === "caution")?.text, guard);
+ assert.equal(cleaned.copyBlocks!.find(block => block.id === "volume")?.text, brief.facts[0].value);
+ const prompt = compileModelPrompt(product, s, cleaned, requirement);
+ assert.doesNotMatch(prompt, /包装卖点|不能据此判断|盒身标示|美白|98%/);
+ assert.doesNotMatch(compileModelPrompt(product, s, completeImageDirection(product, s, 0, requirement), requirement), /美白|不能据此判断/);
+});
+
 test("image model receives full rich copy, source identity and visual system without font coordinates",()=>{
  const s=strategy(),p=modelPage(1),requirement=pageContentRequirements(s)[1];
  const text=compileModelPrompt(brief,s,p,requirement,{version:"test",revision:0,sourceViews:[],sourceAssetIds:["source"],assetId:"card",approvedAt:"now"});

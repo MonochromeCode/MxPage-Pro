@@ -18,7 +18,8 @@ import { PAGE_CONTENT_VERSION, PageContentError, pageContentIssues, pageContentR
 import { PRODUCT_IDENTITY_VERSION, normalizeSourceViews } from "./v5/product-identity";
 import { newWaitingStatuses } from "./v5/flow";
 import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirements, editorialPlanIssues } from "./v5/editorial";
-import { readEditableImageDirection } from "./v5/image-prompt-copy";
+import { imagePromptDisplayText, readEditableImageDirection } from "./v5/image-prompt-copy";
+import { needsCopyRewrite } from "./v5/declarative-copy";
 import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegionSchema } from "./v5/source-review";
 import { missingFieldLabel } from "./v5/recognition-gaps";
 import { productSearchTerms } from "./v5/product-web-search";
@@ -26,6 +27,11 @@ import { productSearchTerms } from "./v5/product-web-search";
 const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
 export type V5Action = "answers" | "suggestions" | "search-product" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
 const mutation = z.object({ revision: z.number().int().nonnegative(), confirmationId: z.string().uuid() });
+function assertImageCopy(prompt: string, direction: V5Checkpoint["directions"][number], index: number) {
+  const display = imagePromptDisplayText(prompt);
+  const texts = display.length ? display : direction.copyBlocks?.map(block => block.text) ?? [];
+  if (texts.some(needsCopyRewrite)) throw new Error(`第 ${index + 1} 页图上文案请改用明确的陈述或短语，并移除问句、反问及待核实内容`);
+}
 export async function getV5DetailRun(projectId: string, runId?: string) {
   const scope = { projectId, ...(runId ? { id: runId } : {}) };
   const expired = { ...scope, OR: [{ leaseUntil: { lte: new Date() } }, { leaseUntil: null }] };
@@ -252,6 +258,9 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     }
     review.pages = review.pages.map((p,i)=>({ ...p, prompt: data.pages[i].prompt })); review.revision++;
     if (action === "confirm-prompts") for (const page of cp.strategy!.pages) {
+      const image = cp.images.find(item => item.index === page.index);
+      const prompt = review.pages.find(item => item.sectionId === image?.sectionId)?.prompt;
+      if (cp.renderMode === "image-model" && !image?.assetId && prompt) assertImageCopy(prompt, cp.directions[page.index], page.index);
       const errors = pageContentIssues(cp.directions[page.index], cp.brief!, cp.pageContentRequirements?.[page.index]);
       if (errors.length) throw new PageContentError(errors);
       if(cp.renderMode!=="image-model")await preflightLayout(cp.directions[page.index],page.kind);
@@ -272,6 +281,7 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     if (run.status !== "WAITING_SAMPLE_APPROVAL" || data.revision !== cp.samples.revision || new Set(data.pages.map(p=>p.index)).size!==data.pages.length || data.pages.some(p=>!cp.samples.indexes.includes(p.index) || p.index!==p.direction.index)) throw new PromptReviewConflict("只能修订当前样图");
     cp.history ??= []; cp.history.push(JSON.parse(JSON.stringify({ revision: cp.revision, research:cp.research, strategy: cp.strategy, pageContentRequirements:cp.pageContentRequirements, directions: cp.directions, promptReview: cp.promptReview, images: cp.images, samples: cp.samples })));
     for (const page of data.pages) {
+      if (cp.renderMode === "image-model") assertImageCopy(page.prompt, page.direction, page.index);
       const direction = syncEditedContentText({...page.direction, planningSource:cp.directions[page.index]?.planningSource});
       const errors = [...directionIssues(direction, cp.brief!), ...pageContentIssues(direction, cp.brief!, cp.pageContentRequirements?.[page.index])]; if (errors.length) throw new PageContentError(errors);
       if(cp.renderMode!=="image-model")await preflightLayout(page.direction, cp.strategy!.pages[page.index].kind);

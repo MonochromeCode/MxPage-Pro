@@ -33,7 +33,7 @@ import { conciseProductObservation, productObservationRules } from "../product-o
 import { matchesConflictFact, normalizeSourceConflicts, sourceConflictSchema, sourceReadingSchema, type SourceConflict } from "./source-review";
 import { missingFieldLabel, prepareRecognitionGaps, recognitionGapRules, recognitionGapSchema, recognitionFieldKey } from "./recognition-gaps";
 import { groundedWebSuggestions, searchProductWeb, webSuggestionSchema } from "./product-web-search";
-import { declarativeCopyRule, declarativeDirection, declarativePageHeading } from "./declarative-copy";
+import { declarativeCopyRule, declarativeDirection, declarativePageHeading, productCopyEvidenceRule } from "./declarative-copy";
 
 export const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 export const v5Workers = (globalThis as typeof globalThis & { detailV5Workers?: Set<string> }).detailV5Workers ??= new Set();
@@ -168,7 +168,7 @@ export async function executeV5(runId: string) {
       const planningStyles = modernVisuals && !recognizing ? await styles() : [];
       const card = !recognizing && cp.productIdentity?.approvedAt && cp.productIdentity.assetId ? [await assetImage(cp.productIdentity.assetId, projectId)] : [];
       const sourceImages = recognizing ? await Promise.all(references.product.map(asset => assetImage(asset.id, projectId, 2048))) : await products();
-      if (modelRendered && ["v5_strategy", "v5_direction", "v5_sample_feedback"].includes(operation)) system += `\n${languageRule}\n${declarativeCopyRule}`;
+      if (modelRendered && ["v5_strategy", "v5_direction", "v5_sample_feedback"].includes(operation)) system += `\n${languageRule}\n${declarativeCopyRule}\n${productCopyEvidenceRule}`;
       const retail = narrative && cp.libraryVersions?.retailComposition && ["v5_strategy","v5_direction","v5_sample_feedback"].includes(operation);
       if (modelRendered && operation === "v5_strategy") system += "\n相邻详情页都需要使用产品海报时，为它们选择不同的 layout，并在 mainVisual 中落实不同的主体与文案位置。";
       if (retail && shots) system += `\n以下是按 index 分配的拍摄任务。先按每页独有的照片选模块并写标题，用户明确指定的镜头、商品证据和必要条件优先。重复使用同一颜色或形容词不能成为新增信息。\n${JSON.stringify(shots)}`;

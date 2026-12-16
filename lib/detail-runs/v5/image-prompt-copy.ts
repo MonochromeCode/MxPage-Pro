@@ -8,6 +8,18 @@ const copyEnd = "\n按内容自主设计文字层级、留白和图文组合，"
 const roles = /^(headline|body|label|specification|step|footnote)(?: \d+)?：/gm;
 const blockPrefix = (block: CopyBlock) => `${block.role}${block.step ? ` ${block.step}` : ""}：`;
 
+export function imagePromptDisplayText(prompt: string) {
+  const sections = prompt.split(copyStart).slice(1);
+  const copy = sections.flatMap(section => {
+    const text = section.split(copyEnd, 1)[0];
+    const entries = [...text.matchAll(roles)];
+    return [text.slice(0, entries[0]?.index ?? text.length), ...entries.map((entry, index) =>
+      text.slice(entry.index + entry[0].length, entries[index + 1]?.index))].map(value => value.trim()).filter(Boolean);
+  });
+  const explicit = [...prompt.matchAll(/^[\t ]*(?:主标题|副标题|标题|正文|标签|脚注|图上文案)[\t ]*[：:]([^\r\n]+)/gm)];
+  return [...copy, ...explicit.map(line => line[1].trim()).filter(Boolean)];
+}
+
 export function imageCopyRelations(direction: PageDirection) {
   return `完整内容关系：${direction.contentUnits?.map(unit =>
     `${unit.buyerQuestion} → ${contentUnitText(direction, unit)}；对应画面：${unit.visual}`).join("\n")}。`;

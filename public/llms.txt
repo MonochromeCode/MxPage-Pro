@@ -1,6 +1,6 @@
 # MxPage
 
-- Automatically drafted V5 image-model titles and on-image copy use direct statements or short labels. Buyer questions guide planning internally. Saved and approved prompts keep their text.
+- V5 image-model titles and on-image copy use direct statements or short labels. Prompt approval and direct proof regeneration reject detected questions and speculative wording in on-image copy. Buyer questions and packaging-claim assessments stay in planning. Approved prompts keep their text.
 
 - V5 product fact review offers optional Brave Search by brand or product name and full model number. Only entered search terms go to Brave. The request-scoped key is not stored. Matching model excerpts can yield linked parameter suggestions for user adoption. Design-reference retrieval still uses the local case library.
 

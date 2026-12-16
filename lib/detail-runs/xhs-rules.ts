@@ -1,4 +1,4 @@
-import { declarativeCopyRule, naturalCopyRule } from "@/lib/ai/prompts/image-copy";
+import { declarativeCopyRule, directProductCopyRule, naturalCopyRule } from "@/lib/ai/prompts/image-copy";
 
 // Kept as data so each new run can freeze its exact creative rules without an
 // additional model call. Existing runs keep their saved storyboard and prompts.
@@ -51,14 +51,14 @@ Use the same palette, typography, safe margins, line weight and illustration/pho
 Prioritize the user's explicit style. Keep one dominant visual and a clear reading path, high-contrast text-safe areas, and distinct title/body/note scales. Do not invent text, logos, numbers, claims or charts. No placeholder text; render only the Exact copy below.
 The page-specific composition may vary, but the series visual system stays fixed.`;
 
-export type XhsPromptPack = { version: 1 | 2; brief: string; planning: string; artDirection: string; render: string };
+export type XhsPromptPack = { version: 1 | 2 | 3; brief: string; planning: string; artDirection: string; render: string };
 
 export function createXhsPromptPack(brief: string): XhsPromptPack {
   return {
-    version: 2,
+    version: 3,
     brief,
-    planning: `${planning}\n多页笔记的首页承担封面职责，兼顾用户明确指定的首页内容。`,
-    artDirection: `${artDirection}\n多页笔记先设计封面。用它确立整组的配色、字体层级和插画或摄影处理，内页按各自任务安排版式。`,
+    planning: `${planning}\n${directProductCopyRule}\n多页笔记的首页承担封面职责，兼顾用户明确指定的首页内容。`,
+    artDirection: `${artDirection}\n${directProductCopyRule}\n多页笔记先设计封面。用它确立整组的配色、字体层级和插画或摄影处理，内页按各自任务安排版式。`,
     render,
   };
 }

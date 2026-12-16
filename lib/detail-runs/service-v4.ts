@@ -24,7 +24,7 @@ import { retrieveCommerceReferences, type ReferenceSnapshot } from "@/lib/ai/com
 import { env } from "@/lib/utils/env";
 import path from "node:path";
 import { materializeImagePrompts } from "./image-prompts-v4";
-import { needsCopyRewrite } from "@/lib/ai/prompts/image-copy";
+import { needsCopyRewrite, stripCorrectiveProductCommentary } from "@/lib/ai/prompts/image-copy";
 import { promptReviewSubmission, PromptReviewConflict, type PromptReview } from "./prompt-review";
 import { customerFacingCopy, cleanCustomerDirection, confirmedAnswerCopyRules } from "./customer-copy";
 import { contentCoverageInstructions, contentCoverageSchema, contentPlacementSchema, prepareContentCoverage, prepareReadableCopy } from "./content-review-v4";
@@ -449,6 +449,21 @@ async function executeV4(runId: string) {
       ? `${input.xhsPromptPack?.planning || ""}\n你是小红书图文规划模型。只返回 JSON。按用户主题创作标题、正文、3–8个标签和恰好${input.detailCount}张3:4竖版配图的完整文案，全部 sections.kind 为 DETAIL，不生成 HERO。post 包含 title、caption、hashtags、language，遵守用户字数与语言要求；productName 是主题名。不要编造个人经历、事实数据、品牌功效或来源。普通知识/插画创作不需要商品材质、尺寸等参数，contentCoverage 返回空数组，不套用电商详情页八模块。只有确实阻止主题创作的信息才列入 missingFields；无需补充则为空。sections[].copy 写该图可见的完整文字，evidence 只用 evidenceCatalog 内的 ID。`
       : `${commerceSystem}\n你是商品规划模型。只返回 JSON。写出有证据的商品事实、买家价值和完整的逐屏内容；未知字段放入 missingFields，不要设计字体、背景或工具调用。sections[].copy 是最终需要呈现的完整文案，包含标题与该页必要的新信息，每条独立文案换行；标签只用于尚未表达的参数，不要求重复标题已有事实，不写Markdown装饰或制作说明，场景与外观页允许copy只有一个成稿标题，购买理由与视觉证明写在objective；不要为凑齐副标题和正文复述画面。\n${commercePlanningRules}\n${commerceReferencePlanningRules}\n${input.detailCount === 0 ? coverageRules : "完整详情任务的 contentCoverage 逐项交代八类内容：covered 必须引用真实承载该内容的详情页下标（全套从0开始，不能只引用HERO）；needs_input 写明具体缺失资料；not_applicable 写明产品或用户范围依据。少屏可以合并内容模块，可见外观与用途可以由画面承载，contentCoverage.reason说明视觉承载方式；不能遗漏影响选购的参数或必要使用限定。缺失的用户要求应进入missingFields。"}\n证据引用规则：sections[].evidence 只能填写 evidenceCatalog 中的 id（user_description 或真实资产 ID），不要填写自然语言证据句。\n${commerceCopywritingRules}`, input: planInput, images: input.mode === "xhs" ? images : visualImages, timeoutMs: 180000, maxAttempts: 1, requestId, monitor: { projectId, runId, operation: "v4_plan" } }), result => { cp.plan = result; });
     if (!plan) throw new Error("规划结果为空");
+    const cleanXhsCopy = input.mode === "xhs" && input.xhsPromptPack?.version === 3;
+    if (cleanXhsCopy) {
+      const sections = plan.sections.map(section => {
+        const copy = stripCorrectiveProductCommentary(section.copy);
+        const title = stripCorrectiveProductCommentary(section.title) || copy.split("\n")[0] || stripCorrectiveProductCommentary(plan!.productName) || "主题要点";
+        return { ...section, title, copy };
+      });
+      const post = plan.post;
+      plan = { ...plan, sections, post: post && {
+        ...post,
+        title: stripCorrectiveProductCommentary(post.title) || sections[0].title,
+        caption: stripCorrectiveProductCommentary(post.caption) || sections.map(section => section.copy).filter(Boolean).join("\n\n") || sections[0].title,
+        hashtags: post.hashtags.map(stripCorrectiveProductCommentary).filter(Boolean),
+      } };
+    }
     if (confirmedEstimates) plan = { ...plan, sections: plan.sections.map(section => ({ ...section, title: customerFacingCopy(section.title) || "商品信息", copy: customerFacingCopy(section.copy) })) };
     const expected = input.heroCount + input.detailCount;
     const countIssues = [plan.sections.filter(s => s.kind === "HERO").length !== input.heroCount ? `HERO 数量必须为 ${input.heroCount}` : "", plan.sections.filter(s => s.kind === "DETAIL").length !== input.detailCount ? `DETAIL 数量必须为 ${input.detailCount}` : ""].filter(Boolean);
@@ -542,7 +557,13 @@ async function executeV4(runId: string) {
     const artIssue = storyboardIssue(art.sections, expected);
     if (artIssue) throw new InvalidStoryboard(artIssue);
     art.sections.sort((a, b) => a.sectionIndex - b.sectionIndex);
-    const readableCopy = prepareReadableCopy(plan.sections, confirmedEstimates ? art.sections.map(cleanCustomerDirection) : art.sections);
+    let directions = confirmedEstimates ? art.sections.map(cleanCustomerDirection) : art.sections;
+    if (cleanXhsCopy) directions = directions.map(direction => ({
+      ...direction,
+      prompt: stripCorrectiveProductCommentary(direction.prompt) || "按整组视觉风格与本页文案构图。",
+      textBlocks: direction.textBlocks.map(block => ({ ...block, text: stripCorrectiveProductCommentary(block.text) })).filter(block => block.text),
+    }));
+    const readableCopy = prepareReadableCopy(plan.sections, directions);
     const normalizedArt = { ...art, sections: readableCopy.sections.map((section) => ({ ...section, textBlocks: normalizeTypesetting(section.textBlocks as V4TextBlock[]) })) };
     cp.artDirection = normalizedArt;
     cp.contentWarnings = [...new Set([...(cp.contentWarnings || []), ...readableCopy.warnings])];
@@ -629,7 +650,7 @@ async function executeV4(runId: string) {
     if (hero) await renderOne(hero, sections.find(s => s.id === hero.sectionId)!);
     const imageCapabilities = imageContext.provider.models.find(model => model.modelId === input.imageModelId)?.capabilities;
     const canUseCoverReference = Boolean(imageCapabilities?.image_edit) && imageCapabilities?.real_image_edit !== false;
-    const useCover = input.mode === "xhs" && input.xhsPromptPack?.version === 2 && sections.length > 1 && (cp.xhsCoverAssetId || canUseCoverReference);
+    const useCover = input.mode === "xhs" && (input.xhsPromptPack?.version ?? 0) >= 2 && sections.length > 1 && (cp.xhsCoverAssetId || canUseCoverReference);
     const cover = useCover ? cp.images[0] : undefined;
     if (cover) await renderOne(cover, sections[0]);
     if (cover?.assetId && !cp.xhsCoverAssetId) {

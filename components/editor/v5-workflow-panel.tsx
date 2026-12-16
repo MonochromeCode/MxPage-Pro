@@ -10,6 +10,7 @@ import { sourceViewSchema, viewNames } from "@/lib/detail-runs/v5/product-identi
 import { matchesConflictFact, sourceConflictKey, type SourceField, type SourceReading } from "@/lib/detail-runs/v5/source-review";
 import { conflictQuestion, missingFieldLabel } from "@/lib/detail-runs/v5/recognition-gaps";
 import { SourceReadingDialog, type SourcePhoto } from "./source-reading-dialog";
+import { productSearchTerms } from "@/lib/detail-runs/v5/product-web-search";
 import type { ReactNode } from "react";
 
 const factsDraftSchema = z.object({
@@ -51,7 +52,7 @@ function SupplementSuggestion({ label, value, current, source, evidence, disable
   </article>;
 }
 
-export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos = [], onSubmit, step, runId, hideSamples=false, collapsed=false }: { checkpoint: V5FlowCheckpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; photos?: SourcePhoto[]; onSubmit: (action: string, body: unknown) => Promise<boolean>; step?:ProductionStage; runId?:string; hideSamples?:boolean;collapsed?:boolean }) {
+export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos = [], onSubmit, step, runId, hideSamples=false, collapsed=false }: { checkpoint: V5FlowCheckpoint; status: string; busy: boolean; sections: Array<{ id: string; imageUrl?: string | null }>; photos?: SourcePhoto[]; onSubmit: (action: string, body: unknown, headers?: Record<string, string>) => Promise<boolean>; step?:ProductionStage; runId?:string; hideSamples?:boolean;collapsed?:boolean }) {
   const [brief, setBrief] = useState(cp.brief);
   const [answers, setAnswers] = useState<Record<string,string>>({});
   const [answerSources, setAnswerSources] = useState<Record<string, string | undefined>>({});
@@ -64,6 +65,10 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
   const [paid, setPaid] = useState(false);
   const [plan, setPlan] = useState(cp.strategy);
   const [replanDirection,setReplanDirection]=useState("");
+  const [searchProduct, setSearchProduct] = useState(cp.productSearch?.product ?? "");
+  const [searchModel, setSearchModel] = useState(cp.productSearch?.model ?? "");
+  const [searchKey, setSearchKey] = useState("");
+  const searchTerms = productSearchTerms.safeParse({ product: searchProduct, model: searchModel });
   const draftKey = runId && (!step || step === "facts") && cp.brief ? `mxpage:detail-facts:v1:${runId}` : undefined;
   const storedDraft = draftKey && brief && !cp.inputConfirmed ? JSON.stringify({
     brief: editableFacts(brief), answers, answerSources, conflictChoices,
@@ -113,10 +118,15 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
   const reading = cp.sourceReading;
   const matchingReading = reading?.field.id === sourceTarget?.field.id && reading?.field.kind === sourceTarget?.field.kind ? reading : undefined;
   const canReview = editable && status === "WAITING_INPUT" && (!draftKey || draftLoaded);
-  const source = (id: string, field: SourceField) => photos.some(photo => photo.id === id)
+  const webSources = [cp.productSearch, ...(cp.pastProductSearches ?? [])].flatMap(search => search?.results ?? []);
+  const source = (id: string, field: SourceField) => {
+    const web = webSources.find(result => result.id === id);
+    if (web) return <a href={web.url} target="_blank" rel="noreferrer" className="break-words underline underline-offset-4">{web.title}</a>;
+    return photos.some(photo => photo.id === id)
     ? <button type="button" className="underline underline-offset-4" aria-label={`查看${sourceLabel(id)} · ${field.label}`}
         onClick={() => setSourceTarget({ field, assetId: id })}>{sourceLabel(id)}</button>
     : sourceLabel(id);
+  };
   const reviseAnswer = (id: string, value: string, sourceId?: string) => {
     setAnswers(previous => ({ ...previous, [id]: value }));
     setAnswerSources(previous => ({ ...previous, [id]: sourceId }));
@@ -199,6 +209,37 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
           </article>;
         })}
       </section>}
+      <details className="space-y-3 rounded-lg border p-4" open={cp.productSearch ? true : undefined}>
+        <summary className="cursor-pointer font-medium">联网查询商品</summary>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm">品牌或商品名<Input value={searchProduct} onChange={event => setSearchProduct(event.target.value)} maxLength={120} disabled={!canReview}/></label>
+          <label className="space-y-1 text-sm">完整型号（选填）<Input value={searchModel} onChange={event => setSearchModel(event.target.value)} maxLength={64} disabled={!canReview}/></label>
+          <label className="space-y-1 text-sm">Brave Search API 密钥<Input type="password" autoComplete="off" value={searchKey} onChange={event => setSearchKey(event.target.value)} disabled={!canReview}/></label>
+        </div>
+        <p className="text-xs text-muted-foreground">搜索只发送这里填写的关键词。填入完整型号后，AI 可从匹配的网页摘要里找待确认参数。</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" disabled={!canReview || !searchTerms.success || !/^[!-~]+$/.test(searchKey.trim())}
+            onClick={() => searchTerms.success && onSubmit("search-product", { ...mutate(), ...searchTerms.data },
+              { "x-mxpage-product-search-key": searchKey.trim() })}>查询商品资料</Button>
+          {searchTerms.success && <a target="_blank" rel="noreferrer" className="text-sm underline underline-offset-4"
+            href={`https://search.brave.com/search?${new URLSearchParams({ q: [searchTerms.data.product, searchTerms.data.model].filter(Boolean).map(term => `"${term}"`).join(" ") })}`}>在浏览器中搜索</a>}
+        </div>
+        {cp.productSearch?.warning && <p role="status" className="text-sm text-muted-foreground">{cp.productSearch.warning}</p>}
+        {cp.productSearch?.results && (cp.productSearch.results.length ? <ul className="space-y-2 text-sm">
+          {cp.productSearch.results.map(result => <li key={result.id} className="space-y-1">
+            <a className="break-words underline underline-offset-4" href={result.url} target="_blank" rel="noreferrer">{result.title}</a>
+            {cp.productSearch?.model && !result.modelMatch && <span className="ml-2 text-xs text-muted-foreground">摘要未找到完整型号</span>}
+          </li>)}
+        </ul> : <p className="text-sm text-muted-foreground">未找到网页，试试调整商品名或型号。</p>)}
+        {cp.productSearch?.suggestions?.map(suggestion => {
+          const field = brief.missingFields.find(item => item.id === suggestion.fieldId);
+          if (!field || conflicts.some(conflict => conflict.fieldId === field.id)) return null;
+          return <SupplementSuggestion key={JSON.stringify([suggestion.fieldId, suggestion.sourceId, suggestion.value])}
+            label={missingFieldLabel(field)} value={suggestion.value} current={answers[field.id]}
+            source={source(suggestion.sourceId, answerField(field))} evidence={suggestion.evidence} disabled={!canReview}
+            onAdopt={() => reviseAnswer(field.id, suggestion.value, suggestion.sourceId)}/>;
+        })}
+      </details>
       {cp.supplemental?.result && <section className="space-y-3 rounded-lg border p-4">
         <h3 className="font-medium">AI 补充建议</h3>
         {cp.supplemental.result.facts.map(fact => {

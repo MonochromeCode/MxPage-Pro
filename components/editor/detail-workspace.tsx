@@ -35,7 +35,7 @@ import { ApiRequestError, fetchApiProgress, readApiResponse as read, requestErro
 
 type Run = { createdAt?: string; updatedAt?: string; id: string; status: string; stage: string; error?: string; draining?: boolean; input?: { heroCount?: number; detailCount?: number }; timingHistory?: TimingHistoryEntry[]; checkpoint: RunCheckpoint & Pick<import("@/lib/detail-runs/service-v4").V4Checkpoint, "lastError"> & { workflowVersion?: number; promptReview?: PromptReview; setReviewAssetIds?: string[]; requests?: Record<string, { state: string; error?: string; failureCode?: string; resultSource?: { url: string }; upstreamTask?: import("@/lib/ai/provider-client").UpstreamImageTask }>; requestTimings?: Record<string, RequestTiming> } };
 const workflowStageLabels: Record<string, string> = { BRIEF: "商品理解", STRATEGY: "整套策划", TYPESET: "精确排版", WAITING_SAMPLE_APPROVAL: "等待确认样图", INPUT_SUGGESTIONS: "推断商品补充选项", PREPARE: "准备商品资料", PLAN: "规划商品内容", WAITING_INPUT: "等待补充信息", WAITING_PROMPTS: "等待确认逐页提示词", ART_DIRECTION: "设计整套视觉分镜", GENERATE: "生成商品图片", IMAGE_REVIEW: "图片已生成", SET_REVIEW: "图片已生成" };
-const post = (url: string, data: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) }).then(read);
+const post = (url: string, data: unknown, headers?: Record<string, string>) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(data) }).then(read);
 
 export function DetailWorkspace({ initialProject, pageMode = "preview", editSectionId }: { initialProject: any; pageMode?: "preview" | "prompts"; editSectionId?: string }) {
   const router = useRouter();
@@ -194,7 +194,7 @@ export function DetailWorkspace({ initialProject, pageMode = "preview", editSect
       startKey.current = undefined; setInstruction("");
     });
   }
-  const control = (action: string, data: unknown = {}) => act(async () => { await post(`${base}/detail-runs/${run!.id}/${action}`, data); setRetryUncertain(false); setRetryArtDirection(false); });
+  const control = (action: string, data: unknown = {}, headers?: Record<string, string>) => act(async () => { await post(`${base}/detail-runs/${run!.id}/${action}`, data, headers); setRetryUncertain(false); setRetryArtDirection(false); });
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     await act(async () => {

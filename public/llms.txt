@@ -1,5 +1,9 @@
 # MxPage
 
+- Automatically drafted V5 image-model titles and on-image copy use direct statements or short labels. Buyer questions guide planning internally. Saved and approved prompts keep their text.
+
+- V5 product fact review offers optional Brave Search by brand or product name and full model number. Only entered search terms go to Brave. The request-scoped key is not stored. Matching model excerpts can yield linked parameter suggestions for user adoption. Design-reference retrieval still uses the local case library.
+
 - Image-model prompts use the requested content language. The storyboard overview flags similar neighboring plans. Prompt review can save one chosen detail proof (hero for hero-only jobs). Batch review groups waiting products by action and supports opening the next item.
 
 - V5 image-model tasks adjust product and copy placement when adjacent detail-page posters use the same layout. Resuming a task blocked by this check reuses the saved strategy and proceeds to direction and prompt review.

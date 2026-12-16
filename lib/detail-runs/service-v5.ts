@@ -21,9 +21,10 @@ import { NARRATIVE_TEMPLATE_VERSION, usesEditorialPlanning, editorialRequirement
 import { readEditableImageDirection } from "./v5/image-prompt-copy";
 import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegionSchema } from "./v5/source-review";
 import { missingFieldLabel } from "./v5/recognition-gaps";
+import { productSearchTerms } from "./v5/product-web-search";
 
 const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
-export type V5Action = "answers" | "suggestions" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
+export type V5Action = "answers" | "suggestions" | "search-product" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
 const mutation = z.object({ revision: z.number().int().nonnegative(), confirmationId: z.string().uuid() });
 export async function getV5DetailRun(projectId: string, runId?: string) {
   const scope = { projectId, ...(runId ? { id: runId } : {}) };
@@ -144,6 +145,8 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
       const label = field ? missingFieldLabel(field) : answer.id;
       const sourceAllowed = answer.sourceId && (
         cp.supplemental?.result?.answers.some(item => item.id === answer.id && item.answer.trim() === answer.answer.trim() && item.sourceIds.includes(answer.sourceId!)) ||
+        [cp.productSearch, ...(cp.pastProductSearches ?? [])].some(search => search?.suggestions?.some(item =>
+          item.fieldId === answer.id && item.value === answer.answer.trim() && item.sourceId === answer.sourceId)) ||
         readValue("answer", answer.id, answer.answer.trim(), answer.sourceId)
       );
       cp.brief.facts.push({ id: `answer-${answer.id}`, label, value: answer.answer, sourceId: sourceAllowed ? answer.sourceId! : userSource, use: /步骤|操作|清洁|维护|使用方式/.test(label) ? "operation" : /配件|包装|赠品|到手/.test(label) ? "contents" : /原理|路径/.test(label) ? "principle" : "specification" });
@@ -156,6 +159,13 @@ export async function controlV5DetailRun(projectId: string, runId: string, actio
     if(sources.product.length>8)throw new Error("商品与资料图片合计最多8张");
     cp.sourceAssets!.product=sources.product.map(a=>a.id);cp.revision++;
     cp.supplemental={revision:cp.revision,assetIds:cp.sourceAssets!.product};launch=true;
+  } else if (action === "search-product") {
+    const { revision, product, model } = mutation.merge(productSearchTerms).parse(raw);
+    if (run.status !== "WAITING_INPUT" || cp.inputConfirmed || !cp.brief || revision !== cp.revision) throw new PromptReviewConflict("资料版本已变化");
+    if (!credentials.productSearchKey) throw new Error("请填写 Brave Search API 密钥");
+    if (cp.productSearch?.suggestions?.length) (cp.pastProductSearches ??= []).push(cp.productSearch);
+    cp.productSearch = { revision: ++cp.revision, product, model };
+    launch = true;
   } else if (action === "read-source") {
     const data = mutation.extend({ assetId: z.string().min(1), region: sourceRegionSchema, field: sourceFieldSchema, authorizePlanning: z.literal(true) }).parse(raw);
     if (run.status !== "WAITING_INPUT" || cp.inputConfirmed || !cp.brief || data.revision !== cp.revision) throw new PromptReviewConflict("资料版本已变化");

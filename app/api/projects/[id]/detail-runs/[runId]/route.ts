@@ -11,11 +11,11 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     const checkpoint = run?.checkpoint as unknown as V5Checkpoint | undefined;
     if (!checkpoint || checkpoint.workflowVersion !== 5) return fail("NOT_FOUND", "Detail flow not found.", null, 404);
     const { workflowVersion, revision, sourceAssets, productIdentity, interactionMode, renderMode, supplemental,
-      sourceConflicts, sourceReading, brief, inputConfirmed, research, strategy, pageContentRequirements,
+      productSearch, pastProductSearches, sourceConflicts, sourceReading, brief, inputConfirmed, research, strategy, pageContentRequirements,
       directions, promptReview, samples, images, requests, history } = checkpoint;
     const flowCheckpoint: V5FlowCheckpoint = {
       workflowVersion, revision, sourceAssets, productIdentity, interactionMode, renderMode, supplemental,
-      sourceConflicts, sourceReading, brief, inputConfirmed, research, strategy, pageContentRequirements,
+      productSearch, pastProductSearches, sourceConflicts, sourceReading, brief, inputConfirmed, research, strategy, pageContentRequirements,
       directions, promptReview, samples, images, requests,
       history: history?.map(entry => ({
         samples: entry.samples,

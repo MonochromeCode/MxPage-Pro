@@ -74,6 +74,8 @@ export type V5Checkpoint = {
   interactionMode?:"simple";
   renderMode?:"image-model";
   imageReferencePolicy?: "page-specific";
+  productSearch?: import("./product-web-search").ProductWebSearch;
+  pastProductSearches?: import("./product-web-search").ProductWebSearch[];
   supplemental?:{revision:number;assetIds:string[];result?:{facts:z.infer<typeof factSchema>[];answers:Array<{id:string;answer:string;sourceIds:string[];evidence:string}>}};
   sourceConflicts?: SourceConflict[];
   sourceReading?: SourceReading;
@@ -97,7 +99,7 @@ export type V5Checkpoint = {
 
 export type V5FlowCheckpoint = Pick<V5Checkpoint,
   "workflowVersion" | "revision" | "sourceAssets" | "productIdentity" | "interactionMode" |
-  "renderMode" | "supplemental" | "sourceConflicts" | "sourceReading" | "brief" | "inputConfirmed" |
+  "renderMode" | "supplemental" | "productSearch" | "pastProductSearches" | "sourceConflicts" | "sourceReading" | "brief" | "inputConfirmed" |
   "research" | "strategy" | "pageContentRequirements" | "directions" | "promptReview" |
   "samples" | "images" | "requests"
 > & { history?: Pick<NonNullable<V5Checkpoint["history"]>[number], "samples" | "images">[] };

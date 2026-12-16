@@ -111,7 +111,7 @@ export function compileModelPrompt(brief:ProductBrief,strategy:CreativeStrategy,
   const facts = brief.facts.map(fact => `${conciseProductObservation(fact.label)}：${conciseProductObservation(fact.value)}`).join("；");
   return `生成一张完整的电商${page.kind==="HERO"?"1:1头图":"3:4详情页"}，摄影、图解与全部已确认文案由图像模型一体完成。
 ${identityReferenceInstruction(undefined,identity)}
-新增文字以「以下文案实际绘入图片」段落为准，商品照片中的原有印字除外。其他段落用于理解产品和导演画面。
+新增文字以「以下文案实际绘入图片」段落为准，商品照片中的原有印字除外。内部买家问题只用于理解产品，不印到成稿，也不另外添加问句或问答标题。
 商品身份：${brief.identity}。外观锁定：${brief.visualConstraints.join("；")}。
 已确认事实及使用范围：${facts}。不得扩写成新的产品承诺。
 统一视觉母设定：${v.identity}；色板${v.palette.join("、")}；光影${v.lighting}；材质${v.materials}；文字气质${v.typography}；贯穿元素${v.signature}。

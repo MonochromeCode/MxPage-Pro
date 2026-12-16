@@ -1,6 +1,7 @@
 import type { CreativeStrategy, PageDirection, ProductBrief } from "./contracts";
 import { directionIssues } from "./prompts";
 import { pageContentIssues, type PageContentRequirement } from "./page-content";
+import { declarativeDirection, declarativePageHeading, isCopyQuestion } from "./declarative-copy";
 
 // Some gateways number each batch from zero or one, even when given absolute page indexes.
 // A partial or ambiguous batch only gets credit for explicit absolute matches.
@@ -33,8 +34,9 @@ export function readDirectionBatch(raw:unknown, indexes:number[], accepts:(row:u
 }
 
 export function completeImageDirection(brief:ProductBrief, strategy:CreativeStrategy, index:number, requirement?:PageContentRequirement, draft?:PageDirection):PageDirection {
-  if (draft && !pageContentIssues(draft, brief, requirement).length && !directionIssues(draft, brief).length) return draft;
   const page = strategy.pages[index], style = strategy.visualSystem;
+  if (draft) draft = declarativeDirection(draft, page, brief);
+  if (draft && !pageContentIssues(draft, brief, requirement).length && !directionIssues(draft, brief).length) return draft;
   const facts = brief.facts.filter(f => page.factIds.includes(f.id) && f.value.trim());
   const direction:PageDirection = {
     index, subject:brief.identity, camera:page.visualType==="macro"?"以原图局部为主要取景":"依本页主画面取景",
@@ -50,21 +52,21 @@ export function completeImageDirection(brief:ProductBrief, strategy:CreativeStra
     if (block.text.trim() && !directionIssues({...direction, copyBlocks:[...blocks,block]}, brief).length) blocks.push(block);
   }
   const add = (role:"headline"|"body", text:string, factIds:string[]) => {
-    if (!text.trim() || blocks.some(b => b.text === text) || blocks.length >= 20) return;
+    if (!text.trim() || isCopyQuestion(text) || blocks.some(b => b.text === text) || blocks.length >= 20) return;
     let id = `plan-${index}-${blocks.length}`;
     while (blocks.some(b => b.id === id)) id += "-";
     const block = {id, role, text, factIds, step:null};
     if (!directionIssues({...direction, copyBlocks:[...blocks,block]}, brief).length) blocks.push(block);
   };
   if (!blocks.some(b => b.role === "headline")) {
-    add("headline", page.conclusion, facts.map(f => f.id));
+    add("headline", declarativePageHeading(page, brief), facts.map(f => f.id));
     if (!blocks.length) add("headline", brief.identity, brief.facts.map(f => f.id));
   }
   for (const fact of facts) add("body", fact.value, [fact.id]);
   if (!blocks.length) {
     const fact = brief.facts.find(f => f.value.trim());
     if (fact) add("headline", fact.value, [fact.id]);
-    else add("headline", "商品展示", []);
+    if (!blocks.length) add("headline", "商品展示", []);
   }
   direction.contentUnits = [{
     id:`plan-${index}`, buyerQuestion:page.buyerQuestion.trim() || brief.identity, answer:blocks.map(b => b.text).join(" "),

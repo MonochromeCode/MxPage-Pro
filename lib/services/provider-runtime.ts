@@ -13,6 +13,7 @@ export type RequestProviderCredentials = {
   providerSnapshot?: import("./provider-service").ProviderSnapshot;
   apiKey?: string;
   baseUrl?: string;
+  productSearchKey?: string;
 };
 
 const providerCredentialStorage = new AsyncLocalStorage<RequestProviderCredentials>();
@@ -39,6 +40,7 @@ export function readProviderCredentialsFromRequest(request: NextRequest): Reques
   const routeHeader = request.headers.get("x-mxpage-provider-routes");
   const keyHeader = request.headers.get("x-mxpage-provider-keys");
   return {
+    productSearchKey: request.headers.get("x-mxpage-product-search-key")?.trim() || undefined,
     ...(routeHeader ? { routes: z.record(z.string(), z.string()).parse(JSON.parse(routeHeader)) } : {}),
     ...(keyHeader ? { keys: z.record(z.string(), z.object({ baseUrl: z.string(), apiKey: z.string() })).parse(JSON.parse(decodeURIComponent(keyHeader))) } : {}),
     apiKey: request.headers.get("x-mxpage-api-key")?.trim() || request.headers.get(["x", String.fromCharCode(109, 120, 105, 110, 115, 112, 105, 114, 101), "api", "key"].join("-"))?.trim() || undefined,

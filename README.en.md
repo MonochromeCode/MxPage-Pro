@@ -20,6 +20,10 @@ Product recognition checks model numbers, values and units against source photos
 
 One-click detail creation asks only about gaps that affect the finished pages. Each field gets one short question. Unreadable fields link to the relevant source image when available, and conflicting values share one card with their sources.
 
+Automatically drafted detail-page headlines and on-image copy use short labels and direct statements. Buyer questions guide each page's planning.
+
+Product fact review offers optional web search by brand or product name and full model number. Supply a Brave Search API key for in-app results, or search in a browser. The key stays in the request context. AI can suggest missing specifications from matching model excerpts, with the original wording and a source link. Adopt and confirm a suggestion to use it in the detail pages.
+
 Product facts in progress are saved in the current browser and restored after a refresh. Confirm the facts to use them in planning. Recognition results stay attached to their original crop. After changing the selection, return to the last crop or submit the new one. The five-step workspace pauses progress polling while hidden and syncs when you return.
 
 When adjacent image-model detail pages use the same poster layout, the workflow adjusts the product and copy placement on the later page. Resume the current step to reuse an existing plan that stopped at this check.

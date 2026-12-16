@@ -105,6 +105,16 @@ exports.check = async (browser, baseUrl, db, { providerUrl, pending, calls }) =>
     await page.screenshot({ path: `${output}/01-configure.png` });
     await start.click();
     await page.getByRole('button',{name:'确认资料，准备多视图与提示词',exact:true}).waitFor();
+    await page.getByText('联网查询商品', { exact: true }).click();
+    await page.getByLabel('品牌或商品名', { exact: true }).fill('测试陶瓷杯');
+    await page.getByLabel('完整型号（选填）', { exact: true }).fill('C-20');
+    const productSearch = page.getByRole('button', { name: '查询商品资料', exact: true });
+    assert.equal(await productSearch.isEnabled(), false);
+    await page.getByLabel('Brave Search API 密钥', { exact: true }).fill('browser-test-key');
+    assert.equal(await productSearch.isEnabled(), true);
+    const searchLink = await page.getByRole('link', { name: '在浏览器中搜索', exact: true }).getAttribute('href');
+    assert.equal(new URL(searchLink).searchParams.get('q'), '"测试陶瓷杯" "C-20"');
+    await page.getByText('联网查询商品', { exact: true }).click();
     await page.getByRole('button',{name:'查看原图',exact:true}).click();
     const colorSource = page.getByRole('dialog',{name:'核对原图 · 杯面颜色'});
     assert.match(await colorSource.getByRole('combobox').locator('option:checked').textContent(), /资料图 1/);

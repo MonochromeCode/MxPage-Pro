@@ -14,8 +14,11 @@ import { EDITORIAL_TEMPLATE_VERSION, NARRATIVE_TEMPLATE_VERSION, editorialStyleI
 import { withEditorial } from "./editorial-fixtures";
 import { strategyIssues } from "../lib/detail-runs/v5/strategy";
 import { retrieveResearch } from "../lib/detail-runs/v5/research";
+import { readImagePromptCopy } from "../lib/detail-runs/v5/image-prompt-copy";
 let directory:string, db:typeof import('../lib/db/prisma').prisma, service:typeof import('../lib/detail-runs/service'), storage:typeof import('../lib/storage/asset-manager'),runtime:typeof import('../lib/services/provider-runtime'),png:Buffer;
 const credentials={apiKey:"isolated-v5-test-key",baseUrl:"https://v5.test/v1"},originalFetch=globalThis.fetch;
+const searchKey = "isolated-brave-test-key";
+let searchUnavailable = false;
 let calls:string[]=[],failImage=false,failRender=false,thinDirection=false,inFlight=0,peak=0;
 let referenceCalls:Array<{kind:string;count:number}>=[];
 let planningCalls:Array<{kind:string;system:string;data:any}>=[];
@@ -26,6 +29,7 @@ let holdImage: Promise<void> | undefined;
 let sourceReadMock: ((images: Array<{ image_url: { url: string; detail: string } }>) => Promise<Response>) | undefined;
 let supplementConflicts: unknown[] | undefined;
 let recognitionReply: ((sourceId: string) => Record<string, unknown>) | undefined;
+let questionConclusion = false;
 const cpOf=(r:{checkpoint:unknown})=>r.checkpoint as V5Checkpoint;
 const pause=()=>new Promise(r=>setTimeout(r,10));
 async function settle(id:string){for(let i=0;i<1500;i++){const r=await db.detailRun.findUniqueOrThrow({where:{id}});if(!["RUNNING","PENDING"].includes(r.status)&&!(globalThis as any).detailV5Workers?.has(id))return r;await pause();}throw new Error("V5 did not settle");}
@@ -41,6 +45,18 @@ before(async()=>{
  png=await sharp({create:{width:750,height:1000,channels:3,background:"#d3cfc3"}}).png().toBuffer();
  await db.providerConfig.create({data:{name:"V5 mock",baseUrl:credentials.baseUrl,apiKeyEncrypted:"unused",isActive:true,models:{create:[{modelId:"gpt-6-luna",label:"Text",capabilities:{text:true,vision:true,structured_output:true},roles:{},isDefaultPlanning:true},{modelId:"gpt-image-2.5-flare",label:"Image",capabilities:{image_edit:true,image_gen:true},roles:{},isDefaultHeroImage:true,isDefaultDetailImage:true}]}}});
  globalThis.fetch=async(url,init)=>{
+   if (String(url).startsWith("https://api.search.brave.com/")) {
+     calls.push("search");
+     assert.equal(new URL(String(url)).searchParams.get("q"), '"测试牌" "RC-10"');
+     assert.equal(new Headers(init?.headers).get("X-Subscription-Token"), searchKey);
+     assert.equal(init?.body, undefined);
+     if (searchUnavailable) return new Response(null, { status: 503 });
+     return Response.json({ web: { results: [
+       { url: "https://example.test/rc10", title: "测试牌 RC-10", description: "测试牌 RC-10 净重 2 kg" },
+       { url: "https://example.test/rc10x", title: "测试牌 RC-10X", description: "测试牌 RC-10X 净重 3 kg" },
+       { url: "javascript:alert(1)", title: "测试牌 RC-10", description: "测试牌 RC-10 净重 5 kg" },
+     ] } });
+   }
    assert.ok(String(url).startsWith(credentials.baseUrl),"No live provider in regression tests");
    if(init?.body instanceof FormData || String(url).includes("/images/")){
      const prompt=init?.body instanceof FormData ? String(init.body.get("prompt")) : JSON.parse(String(init?.body)).prompt;
@@ -53,6 +69,16 @@ before(async()=>{
    }
    const body=JSON.parse(String(init?.body));assertStrictResponseSchema(body.response_format.json_schema.schema);
    const data=JSON.parse(body.messages[1].content[0].text),system=body.messages[0].content;
+   if (data.sources && data.fields) {
+     calls.push("search-extract");
+     assert.deepEqual(data.sources.map((source: { url: string }) => source.url), ["https://example.test/rc10"]);
+     assert.equal(body.messages[1].content.filter((part: { type: string }) => part.type === "image_url").length, 0);
+     const sourceId = data.sources[0].id;
+     return completion({ suggestions: [
+       { fieldId: "weight", value: "2 kg", sourceId, evidence: "测试牌 RC-10 净重 2 kg" },
+       { fieldId: "weight", value: "9 kg", sourceId, evidence: "测试牌 RC-10 净重 9 kg" },
+     ] });
+   }
    if (data.field) {
      calls.push("source-read");
      assert.ok(sourceReadMock);
@@ -67,7 +93,9 @@ before(async()=>{
    assert.doesNotMatch(system,/你是.*质检|整套页面检查模型|单图检查模型/);
    if(data.sourceIds){calls.push("brief");return completion({...brief,sourceViews:data.sourceIds.map((assetId:string,i:number)=>({assetId,views:multipleViews && i>0?["side"]:["front"]})), ...recognitionReply?.(data.sourceIds[0])});}
    if(data.supplementSourceIds){calls.push("supplement");return completion({facts:[{id:"supplement-appearance",label:"图片底部标注：外观补充",value:"从图中可见白色机身",sourceId:data.supplementSourceIds.find((id:string)=>id!=="description"),use:"appearance"}],answers:data.brief.missingFields.map((f:{id:string})=>({id:f.id,answer:"99 L",sourceIds:[],evidence:""})),conflicts:supplementConflicts});}
-   if(data.slots){calls.push("strategy");const planned=strategy(data.slots.filter((p:any)=>p.kind==="HERO").length,data.slots.filter((p:any)=>p.kind==="DETAIL").length);return completion(data.moduleLibrary?withEditorial(planned):planned);}
+   if(data.slots){calls.push("strategy");const planned=strategy(data.slots.filter((p:any)=>p.kind==="HERO").length,data.slots.filter((p:any)=>p.kind==="DETAIL").length);
+     if (questionConclusion) Object.assign(planned.pages[0], { buyerQuestion: "4 L 是什么意思？", conclusion: "4 L 是什么意思？", factIds: ["capacity"] });
+     return completion(data.moduleLibrary?withEditorial(planned):planned);}
    assert.ok(data.pageIndexes.length<=4);assert.ok(data.strategy.visualSystem);assert.ok(data.pageRequirements);calls.push(data.feedback?"feedback":"direction");const pages=data.pageIndexes.map((index:number)=>{
      const page=direction(index);page.textBlocks=page.textBlocks.map(b=>({...b,fontWeight:b.role==="headline"?"bold":"normal",verticalAlign:"top",padding:0,radius:0}));
      if(body.response_format.json_schema.schema.properties.pages.items.properties.copyBlocks){
@@ -79,6 +107,7 @@ before(async()=>{
  };
 });
 beforeEach(()=>{calls=[];referenceCalls=[];planningCalls=[];imagePrompts=[];failImage=false;failRender=false;thinDirection=false;multipleViews=false;peak=0;holdImage=undefined;batchReply=undefined;sourceReadMock=undefined;supplementConflicts=undefined;recognitionReply=undefined;});
+beforeEach(() => { questionConclusion = false; });
 afterEach(async () => {
  const workers: Set<string> | undefined = (globalThis as any).detailV5Workers;
  for (const id of workers ?? []) await settle(id);
@@ -265,6 +294,54 @@ test("recognition asks once per unresolved field and preserves the evidence link
    answers: [{ id: "model", answer: "AB-12" }], conflictChoices: { "field:weight": { value: "" } }, authorizeProduction: true });
  run = await settle(run.id);
  assert.equal(cpOf(run).brief!.facts.find(fact => fact.id === "answer-model")?.label, "型号");
+});
+
+test("product web search is opt-in and only an adopted sourced value becomes a fact", async () => {
+ recognitionReply = () => ({ missingFields: [{ id: "weight", label: "净重", reason: "missing", sourceId: null }] });
+ let run = await start(1, 1, "WAITING_INPUT", false, true, 1, true);
+ const originalFacts = cpOf(run).brief!.facts;
+ assert.deepEqual(calls, ["brief"]);
+ const body = { revision: cpOf(run).revision, confirmationId: randomUUID(), product: "测试牌", model: "RC-10" };
+ const submit = () => service.controlDetailRun(run.projectId, run.id, "search-product", body, { ...credentials, productSearchKey: searchKey });
+ await assert.rejects(control(run, "search-product", body), /Brave Search API/);
+ await submit();
+ run = await settle(run.id);
+ await submit();
+ assert.deepEqual(calls, ["brief", "search", "search-extract"]);
+ assert.equal(run.status, "WAITING_INPUT");
+ const cp = cpOf(run);
+ assert.deepEqual(cp.brief!.facts, originalFacts);
+ assert.deepEqual(cp.productSearch!.results!.map(result => result.modelMatch), [true, false]);
+ const [suggestion] = cp.productSearch!.suggestions!;
+ assert.deepEqual(cp.productSearch!.suggestions!.map(item => item.value), ["2 kg"]);
+ assert.ok(!JSON.stringify(run).includes(searchKey));
+ await control(run, "answers", { revision: cp.revision, confirmationId: randomUUID(), brief: cp.brief,
+   authorizeProduction: true, answers: [{ id: "weight", answer: suggestion.value, sourceId: suggestion.sourceId }] });
+ run = await settle(run.id);
+ assert.ok(cpOf(run).brief!.facts.some(fact => fact.label === "净重" && fact.value === "2 kg" && fact.sourceId === suggestion.sourceId));
+});
+
+test("failed or interrupted product search returns to review without resending", async () => {
+ let run = await start(1, 1, "WAITING_INPUT", false, true, 1, true);
+ searchUnavailable = true;
+ try {
+   await service.controlDetailRun(run.projectId, run.id, "search-product", {
+     revision: cpOf(run).revision, confirmationId: randomUUID(), product: "测试牌", model: "RC-10",
+   }, { ...credentials, productSearchKey: searchKey });
+   run = await settle(run.id);
+   assert.equal(run.status, "WAITING_INPUT");
+   const cp = cpOf(run);
+   assert.match(cp.productSearch!.warning ?? "", /联网查询未完成/);
+   assert.equal(cp.requests[`PRODUCT_SEARCH:${cp.productSearch!.revision}`].state, "uncertain");
+   delete cp.productSearch!.suggestions;
+   await db.detailRun.update({ where: { id: run.id }, data: { status: "INTERRUPTED", checkpoint: JSON.parse(JSON.stringify(cp)) } });
+   await control(run, "resume", {});
+   run = await settle(run.id);
+   assert.equal(run.status, "WAITING_INPUT");
+   assert.deepEqual(calls, ["brief", "search"]);
+ } finally {
+   searchUnavailable = false;
+ }
 });
 
 test("AI supplementation stays a draft and needs explicit adoption and production authorization",async()=>{
@@ -506,6 +583,31 @@ test("an unavailable image endpoint stops subsequent batches and preserves compl
  assert.equal(submitted, 2);
  assert.equal(cpOf(run).images.find(image => image.index === sample.index)?.assetId, sample.assetId);
  assert.equal(cpOf(run).images.filter(image => image.assetId).length, 3);
+});
+
+test("automatic page and sample copy uses statements even when the model returns questions", async () => {
+ questionConclusion = true;
+ batchReply = pages => pages.map(page => ({ ...page, copyBlocks: page.copyBlocks.map((block: { role: string; text: string }) =>
+   block.role === "headline" ? { ...block, text: "如何选购？" } : block.role === "body" ?
+     { ...block, text: `怎么使用？${block.text}` } : block) }));
+ let run = await confirmCard(await start(1, 2, "WAITING_IDENTITY", false, true, 1, true));
+ assert.equal(run.status, "WAITING_PROMPTS", run.error || "");
+ let cp = cpOf(run);
+ assert.equal(cp.strategy!.pages[0].buyerQuestion, "4 L 是什么意思？");
+ assert.equal(cp.promptReview!.pages[0].title, "容量");
+ const reviewed = (index: number) => readImagePromptCopy(cp.promptReview!.pages[index].prompt, cp.directions[index])!;
+ assert.equal(reviewed(0)[0].text, "容量");
+ assert.ok(reviewed(0).some(block => block.role === "body" && block.text.includes("从备餐台面到餐桌")));
+ assert.ok(cp.promptReview!.pages.every((_, index) => reviewed(index).every(block => !/[?？]/.test(block.text))));
+ run = await approvePrompts(run);
+ cp = cpOf(run);
+ await control(run, "sample-feedback", { revision: cp.samples.revision, confirmationId: randomUUID(),
+   indexes: cp.samples.indexes, text: "用一句陈述作标题", authorizePaid: true });
+ run = await settle(run.id);
+ cp = cpOf(run);
+ assert.equal(run.status, "WAITING_SAMPLE_APPROVAL", run.error || "");
+ assert.ok(reviewed(cp.samples.indexes[0]).every(block => !/[?？]/.test(block.text)));
+ assert.match(imagePrompts.at(-1)!, /内部买家问题只用于理解产品/);
 });
 
 test("style feedback keeps content rules and identity, retains history and requires a new human approval",async()=>{

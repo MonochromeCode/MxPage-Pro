@@ -27,7 +27,7 @@ type FlowProject={id:string;name:string;platform?:string;modelSnapshot?:{listing
 type FlowProgress = { run: FlowRun; project: FlowProject };
 type Submit=(action:string,body:unknown)=>Promise<boolean>;
 const titles: Record<FlowStep,string> = { upload:"上传商品素材", product:"核对商品资料", preview:"逐页策划", style:"确认风格样图", results:"生成结果" };
-const stages:Record<string,string>={BRIEF:"正在识别商品与资料",SUPPLEMENT:"正在整理补充建议",SOURCE_READ:"正在读取框选区域",IDENTITY:"正在制作产品多视图",STRATEGY:"正在安排整套页面内容",COMPILE:"正在整理每页完整提示词",GENERATE:"正在生成图片",SAVE_IMAGE:"正在保存图片",SAMPLE_FEEDBACK:"正在根据意见修改风格图"};
+const stages:Record<string,string>={BRIEF:"正在识别商品与资料",PRODUCT_SEARCH:"正在联网查找商品资料",SUPPLEMENT:"正在整理补充建议",SOURCE_READ:"正在读取框选区域",IDENTITY:"正在制作产品多视图",STRATEGY:"正在安排整套页面内容",COMPILE:"正在整理每页完整提示词",GENERATE:"正在生成图片",SAVE_IMAGE:"正在保存图片",SAMPLE_FEEDBACK:"正在根据意见修改风格图"};
 
 function FlowPlaceholder({label}:{label:string}) {
   return <div className="flow-panel space-y-4" aria-busy="true" aria-label={label}>
@@ -276,7 +276,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
     };
   }, [busy, refresh, running]);
   useEffect(()=>{if(previous.current!==current){if(step===previous.current)router.replace(flowHref(project.id,current));previous.current=current;}},[current,step,project.id,router]);
-  async function submit(action: string, body: unknown) {
+  async function submit(action: string, body: unknown, headers?: Record<string, string>) {
     if (locked.current) return false;
     locked.current = true;
     refreshSequence.current++;
@@ -284,7 +284,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
     setError("");
     try {
       const updated = await fetch(`${base}/detail-runs/${run.id}/${action}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
       }).then(readApiResponse<FlowRun>);
       setRun(updated);
       return true;

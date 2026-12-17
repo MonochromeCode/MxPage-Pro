@@ -22,7 +22,9 @@ const out = path.join(root, 'lib/detail-runs/v5/data'); fs.mkdirSync(out, { recu
 const annotationsPath = path.join(out, 'observations.json');
 const annotations = fs.existsSync(annotationsPath) ? JSON.parse(fs.readFileSync(annotationsPath, 'utf8')) : {};
 const observations = JSON.parse(fs.readFileSync(path.join(out, 'observed-pages.json'), 'utf8'));
-const cases = csv(fs.readFileSync(path.join(corpus, '素材索引.csv'), 'utf8').replace(/^\uFEFF/, '')).map((r, caseIndex) => {
+const existingPath = path.join(out, 'cases.json');
+const existingCases = fs.existsSync(existingPath) ? JSON.parse(fs.readFileSync(existingPath, 'utf8')) : [];
+const importedCases = csv(fs.readFileSync(path.join(corpus, '素材索引.csv'), 'utf8').replace(/^\uFEFF/, '')).map((r, caseIndex) => {
   const directory = r['目录'].replaceAll('\\', '/');
   const pages = ['头图', '详情页'].flatMap((kind) => fs.readdirSync(path.join(corpus, directory, kind)).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort((a,b) => a.localeCompare(b, undefined, { numeric: true })).map((f, i) => ({ file: `${kind}/${f}`, kind: kind === '头图' ? 'HERO' : 'DETAIL', order: i + 1 })));
   const id = `jd-${r['商品编号']}`;
@@ -44,8 +46,16 @@ const cases = csv(fs.readFileSync(path.join(corpus, '素材索引.csv'), 'utf8')
   for (const m of observed?.modules || []) if (!m.sourcePages.length || m.sourcePages.some(p => !validPages.has(p))) throw new Error(`${id}: observation references missing page`);
   return { id, name: r['商品名称'], category: r['分类'], url: r['来源'], directory, pages, pageObservations, observation: observed?.observation || '仅登记文件顺序；尚未完成逐页视觉分析，不能作为已提炼模块检索。', reviewStatus: observed?.modules?.length ? 'reviewed' : 'inventory_only', modules: (observed?.modules || []).map((m,i) => ({ ...m, id: `${id}-m${i+1}`, caseId: id })) };
 });
-if (cases.length !== 86 || new Set(cases.map(c=>c.id)).size !== 86) throw new Error('Expected exactly 86 distinct source cases');
-fs.writeFileSync(path.join(out, 'cases.json'), JSON.stringify(cases, null, 2) + '\n', 'utf8');
+const casesById = new Map(existingCases.map(c => [c.id, c]));
+for (const incoming of importedCases) {
+  const existing = casesById.get(incoming.id);
+  if (!existing || incoming.reviewStatus === 'reviewed' || existing.reviewStatus !== 'reviewed') casesById.set(incoming.id, incoming);
+}
+const cases = [...casesById.values()];
+if (!importedCases.length || new Set(importedCases.map(c=>c.id)).size !== importedCases.length) throw new Error('Imported cases must contain unique IDs');
+const sourceKeys = cases.map(c => c.url.match(/(?:item\.jd\.com\/|sku=)(\d+)/)?.[1] || c.url.replace(/[?#].*$/, '').replace(/\/$/, ''));
+if (new Set(sourceKeys).size !== sourceKeys.length) throw new Error('Source cases contain duplicate product URLs or product IDs');
+fs.writeFileSync(existingPath, JSON.stringify(cases, null, 2) + '\n', 'utf8');
 const docs = path.join(root, 'docs/detail-experience/source-templates'); fs.mkdirSync(docs, { recursive: true });
 const templates = {};
 for (const file of fs.readdirSync(path.join(pack, '提示词')).filter(f => /\.(md|txt|json)$/.test(f))) {
@@ -54,6 +64,6 @@ for (const file of fs.readdirSync(path.join(pack, '提示词')).filter(f => /\.(
   templates[file] = { sha256: crypto.createHash('sha256').update(text).digest('hex'), text };
 }
 fs.writeFileSync(path.join(out, 'templates.json'), JSON.stringify(templates, null, 2) + '\n', 'utf8');
-const coverage = ['# 86 套来源覆盖表', '', '来源：用户本地收集目录。文件登记、视觉观察和可复用模块分别统计；不与原66条研究记录相加。', '', '| 案例 ID | 行业 | 文件数 | 实际观察范围 | 模块及源页 |', '| --- | --- | ---: | --- | --- |', ...cases.map(c=>`| ${c.id} | ${c.category} | ${c.pages.length} | ${c.observation.replaceAll('|','/')} | ${c.modules.map(m=>`${m.id}: ${m.sourcePages.join(', ')}`).join('; ') || '待逐页观察'} |`)];
+const coverage = ['# 商品详情案例覆盖表', '', `当前登记 ${cases.length} 个去重商品。来源目录的文件登记、视觉观察和可复用模块分别统计；与旧案例库按商品来源去重。`, '', '| 案例 ID | 行业 | 文件数 | 实际观察范围 | 模块及源页 |', '| --- | --- | ---: | --- | --- |', ...cases.map(c=>`| ${c.id} | ${c.category} | ${c.pages.length} | ${c.observation.replaceAll('|','/')} | ${c.modules.map(m=>`${m.id}: ${m.sourcePages.join(', ')}`).join('; ') || '待逐页观察'} |`)];
 fs.writeFileSync(path.join(root, 'docs/detail-experience/coverage.md'), coverage.join('\n')+'\n', 'utf8');
-console.log(JSON.stringify({ cases: cases.length, reviewed: cases.filter(c=>c.reviewStatus==='reviewed').length, pages: cases.reduce((n,c)=>n+c.pages.length,0), templates: Object.keys(templates).length }));
+console.log(JSON.stringify({ imported: importedCases.length, totalCases: cases.length, reviewed: cases.filter(c=>c.reviewStatus==='reviewed').length, pages: cases.reduce((n,c)=>n+c.pages.length,0), templates: Object.keys(templates).length }));

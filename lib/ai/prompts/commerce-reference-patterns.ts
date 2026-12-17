@@ -2,7 +2,7 @@
 // Review scope and limitations: docs/commerce-reference-study.md.
 import researchCases from "./commerce-research-cases.json";
 export const commerceReferenceLibrary = {
-  version: "2026-10-24-jd-multicategory",
+  version: "2026-12-17-multiplatform",
   purpose: "人工核验的跨品类详情表现方法；反推提示词是研究者编写，不是商家原始提示词，不是当前商品事实或转化效果证明",
   cases: [
     ...researchCases,

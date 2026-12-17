@@ -1,6 +1,6 @@
 # 两组研究来源核对
 
-本地86套与旧66条记录分别登记；下表按京东商品编号或规范化URL合并来源。记录数量不等于去重商品数量，设计预览也不是京东在售商品。旧研究保留原范围；本地联系表观察不验证小字及宣传真实性。
+本地86套与旧67条商品及设计记录分别登记；下表按京东商品编号或规范化URL合并来源。文末另列淘宝和闲鱼的2条历史页面参考，不计入实售商品数。记录数量不等于去重商品数量，设计预览也不是京东在售商品。旧研究保留原范围；本地联系表观察不验证小字及宣传真实性。
 
 | 来源标识 | 记录 | 关系 |
 | --- | --- | --- |
@@ -147,6 +147,16 @@
 | 100197631738 | legacy-66: jd-muji-scene-sequence | 独立来源 |
 | 100090656151 | legacy-66: jd-songchao-scene-scent-spec | 独立来源 |
 | 100370706470 | legacy-66: jd-beast-set-to-components | 独立来源 |
+| https://item.jd.com/product/y0HLtnEBrXGZ4111RoSnow.html | legacy-67: jd-paipai-used-condition-disclosure | 独立商品链接；拍拍9成新状态说明 |
 | https://chaopx.com/detail/T15063248.html | legacy-66: cn-aroma-photo | 独立来源 |
 | https://stormdayz.com/pagedesign | legacy-66: candle-photo-to-facts | 独立来源 |
 | https://www.behance.net/gallery/209448577/Banner | legacy-66: cn-beauty-grouped-proof | 独立来源 |
+
+## 多平台设计参考
+
+以下为官方手册或行业会议资料中的历史页面截图，作为独立设计参考登记，不计入去重实售商品数。
+
+| 来源标识 | 记录 | 关系 |
+| --- | --- | --- |
+| https://download.alicdn.com/docs/pdf/shop_fitting_guide.pdf#page=34 | taobao-product-gallery-zoom-colors | 淘宝官方旧版图片空间手册中的女装图册示例 |
+| https://static001.geekbang.org/con/42/pdf/2556400574/file/于佳—闲鱼基于Flutter技术的架构演进与创新.pdf#page=9 | xianyu-handmade-listing-item-facts | 闲鱼客户端团队2019年GMTC演讲资料中的商品页截图 |

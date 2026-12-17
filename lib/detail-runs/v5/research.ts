@@ -8,11 +8,11 @@ import { commerceReferenceLibrary } from "@/lib/ai/prompts/commerce-reference-pa
 import { experienceSnapshot } from "./experience";
 
 export const researchCases = casesData as ResearchCase[];
-export const RESEARCH_VERSION = "jd-local-86-v5.1";
+export const RESEARCH_VERSION = "jd-local-86-v5.2-multiplatform";
 export function sourceKey(url: string) { return url.match(/(?:item\.jd\.com\/|sku=)(\d+)/)?.[1] || url.replace(/[?#].*$/, "").replace(/\/$/, ""); }
 export const sourceCatalog = [
   ...researchCases.map(c=>({ id:c.id, group:"local-86", source:c.url, key:sourceKey(c.url), scope:c.observation })),
-  ...commerceReferenceLibrary.cases.map(c=>({ id:c.id, group:"legacy-66", source:c.source, key:sourceKey(c.source), scope:c.scope })),
+  ...commerceReferenceLibrary.cases.map(c=>({ id:c.id, group: c.id === "jd-paipai-used-condition-disclosure" || c.id === "taobao-product-gallery-zoom-colors" || c.id === "xianyu-handmade-listing-item-facts" ? "platform-reference-3" : "legacy-66", source:c.source, key:sourceKey(c.source), scope:c.scope })),
 ];
 const roleFamilies = [ /规格|尺寸|容量|选择|版本|适配|色号/, /操作|动作|使用|步骤|调节|供电/, /细节|结构|材质|工艺|质地|微距/, /场景|空间|摆放|携带|收纳/, /香调|香型|感官/, /证据|测试|原理|性能|功能/, /清洁|护理|保养|维护/, /配件|包装|到手|礼赠|服务|收尾|收束/ ];
 const roleScore = (role:string, module:string) => roleFamilies.reduce((score,re)=>score+(re.test(role)&&re.test(module)?8:0),0);

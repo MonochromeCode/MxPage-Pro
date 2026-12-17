@@ -1,5 +1,7 @@
 # MxPage
 
+- Xiaohongshu quick creation accepts a content goal, voice and optional verified source notes. Planning must keep missing experiences, metrics and citations unknown. The result page offers local editorial hints for experience claims, promises, metrics, engagement wording and hashtag structure, without extra model calls or platform-moderation claims. See docs/project-optimization-review-2026-12-17.md for the optimization review and remaining visual acceptance work.
+
 - V5 image-model titles and on-image copy use direct statements or short labels. Prompt approval and direct proof regeneration reject detected questions and speculative wording in on-image copy. Buyer questions and packaging-claim assessments stay in planning. Approved prompts keep their text.
 - Standalone image generation, Xiaohongshu cards and image translation also ask for concrete copy without rhetorical questions or filler. Xiaohongshu Markdown leads with publication copy and omits empty sections.
 

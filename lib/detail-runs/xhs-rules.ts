@@ -3,7 +3,7 @@ import { declarativeCopyRule, directProductCopyRule, naturalCopyRule } from "@/l
 // Kept as data so each new run can freeze its exact creative rules without an
 // additional model call. Existing runs keep their saved storyboard and prompts.
 const planning = `XHS EDITORIAL PLANNING v1
-${naturalCopyRule} 发布正文直接进入主题，保留用户原有用词和阅读节奏。删掉通用开场、空泛金句、无内容的结尾和强行求收藏。
+${naturalCopyRule} 发布正文直接进入主题，保留用户原有用词和阅读节奏。删掉通用开场、空泛金句、无内容的结尾和强行求收藏。brief可能包含“内容目的”“账号口吻”“已核实素材”等标记：内容目的和口吻决定结构与语气；已核实素材才可作为事实依据。未填写的体验、指标、引用和效果必须保持未知，不要补成亲测或社会证明。
 ${declarativeCopyRule}
 为手机滑动阅读设计图文内容，不套用电商详情页。遵守已指定页数，不擅自增加页面。
 每页只承担一个核心任务，按内容选择封面、概念、流程、对比、案例、清单、收束；不为凑模板强行使用全部角色。单页任务兼顾主题和关键结论。

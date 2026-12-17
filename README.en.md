@@ -17,6 +17,8 @@ Turn product photos into hero images and detail pages, translate existing images
 
 Platform presets guide the visuals and copy. Download the finished work and publish it through your own account.
 
+For Xiaohongshu posts, choose a content goal and voice and optionally add verified source notes. Local editorial hints flag experience claims, promises, numbers, and duplicate hashtags for review. These hints do not represent platform moderation.
+
 ## Make a product detail page
 
 1. **Upload references.** Add product photos and any known specifications. Choose a platform, image language, and image count.

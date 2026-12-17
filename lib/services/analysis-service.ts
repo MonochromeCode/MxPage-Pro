@@ -8,17 +8,44 @@ import { patchProjectModelSnapshot } from "@/lib/services/project-model-snapshot
 import { getProviderAdapter } from "@/lib/services/provider-service";
 import { completeTask, createTask, failTask, findRecentRunningTask } from "@/lib/services/task-service";
 import { readStorageFile } from "@/lib/storage/asset-manager";
+import { conciseProductObservation } from "@/lib/detail-runs/product-observations";
+import { isStyleReference } from "@/lib/utils/asset-purpose";
+import sharp from "sharp";
 
 const MAX_ANALYSIS_IMAGES = 10;
+const MAX_ANALYSIS_EDGE = 2048;
+const MAX_ANALYSIS_PIXELS = 40_000_000;
 
 function pickAnalysisModel(provider: Awaited<ReturnType<typeof getProviderAdapter>>["provider"], preferredModelId?: string | null) {
   return selectModel(provider.models, "analysis", preferredModelId);
 }
 
 async function assetToDataUrl(asset: { filePath: string; mimeType: string | null }) {
-  const buffer = await readStorageFile(asset.filePath);
-  const mimeType = asset.mimeType ?? "image/png";
-  return `data:${mimeType};base64,${buffer.toString("base64")}`;
+  const source = await readStorageFile(asset.filePath);
+  const image = sharp(source, { limitInputPixels: MAX_ANALYSIS_PIXELS, animated: false }).rotate();
+  const metadata = await image.metadata();
+  const hasAlpha = metadata.hasAlpha === true;
+  const normalized = hasAlpha
+    ? await image.resize({ width: MAX_ANALYSIS_EDGE, height: MAX_ANALYSIS_EDGE, fit: "inside", withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer()
+    : await image.resize({ width: MAX_ANALYSIS_EDGE, height: MAX_ANALYSIS_EDGE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+  const mimeType = hasAlpha ? "image/png" : "image/jpeg";
+  return `data:${mimeType};base64,${normalized.toString("base64")}`;
+}
+
+function normalizeAnalysisText(value: unknown): unknown {
+  if (typeof value === "string") return conciseProductObservation(value);
+  if (Array.isArray(value)) return value.map(normalizeAnalysisText);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, normalizeAnalysisText(entry)]));
+  }
+  return value;
+}
+
+function selectAnalysisAssets<T extends { id: string; type: string; isMain: boolean; sortOrder: number }>(assets: T[]): T[] {
+  return [...assets]
+    .filter((asset) => ["MAIN", "ANGLE", "DETAIL", "REFERENCE"].includes(asset.type))
+    .sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.sortOrder - b.sortOrder)
+    .slice(0, MAX_ANALYSIS_IMAGES);
 }
 
 function normalizeAnalysisProviderError(error: unknown): never {
@@ -69,17 +96,20 @@ export async function analyzeProject(projectId: string, preferredModelId?: strin
     throw new Error("当前商品分析仍在进行中，请等待这一轮完成后再试。");
   }
 
+  const analysisAssets = selectAnalysisAssets(project.assets.filter((asset) => !isStyleReference(asset)));
+  if (!analysisAssets.length) {
+    throw new Error("请先上传商品原图。");
+  }
+
   const task = await createTask({
     projectId,
     taskType: "ANALYZE",
-    inputPayload: { model },
+    inputPayload: { model, assetIds: analysisAssets.map((asset) => asset.id) },
   });
 
   try {
-    const imageUrls = await Promise.all(
-      project.assets.slice(0, MAX_ANALYSIS_IMAGES).map((asset) => assetToDataUrl(asset)),
-    );
-    const prompt = buildProductAnalysisPrompt(project.assets);
+    const imageUrls = await Promise.all(analysisAssets.map((asset) => assetToDataUrl(asset)));
+    const prompt = buildProductAnalysisPrompt(analysisAssets);
 
     let parsedResult: Prisma.JsonObject;
     let rawResult: Prisma.JsonObject;
@@ -97,10 +127,15 @@ export async function analyzeProject(projectId: string, preferredModelId?: strin
         },
       });
 
-      parsedResult = structured.parsed as Prisma.JsonObject;
+      parsedResult = normalizeAnalysisText(structured.parsed) as Prisma.JsonObject;
       rawResult = {
         mode: "structured",
         model,
+        input: {
+          assetIds: analysisAssets.map((asset) => asset.id),
+          maxEdge: MAX_ANALYSIS_EDGE,
+          format: "jpeg-or-png",
+        },
         raw: structured.raw,
       };
     } catch (error) {

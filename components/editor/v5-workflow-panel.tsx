@@ -8,7 +8,7 @@ import { factSchema, type PageDirection, type ProductBrief, type V5FlowCheckpoin
 import type { ProductionStage } from "@/lib/detail-runs/v5/flow";
 import { sourceViewSchema, viewNames } from "@/lib/detail-runs/v5/product-identity";
 import { matchesConflictFact, sourceConflictKey, type SourceField, type SourceReading } from "@/lib/detail-runs/v5/source-review";
-import { conflictQuestion, missingFieldLabel } from "@/lib/detail-runs/v5/recognition-gaps";
+import { conflictQuestion, missingFieldLabel, recognitionPrompt } from "@/lib/detail-runs/v5/recognition-gaps";
 import { SourceReadingDialog, type SourcePhoto } from "./source-reading-dialog";
 import { productSearchTerms } from "@/lib/detail-runs/v5/product-web-search";
 import type { ReactNode } from "react";
@@ -256,7 +256,7 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
           const field = brief.missingFields.find(item => item.id === suggestion.id);
           if (!field || conflicts.some(conflict => conflict.fieldId === field.id)) return null;
           const hasSource = suggestion.sourceIds.length > 0;
-          return <SupplementSuggestion key={suggestion.id} label={field.question} value={suggestion.answer}
+          return <SupplementSuggestion key={suggestion.id} label={recognitionPrompt(field)} value={suggestion.answer}
             current={answers[suggestion.id]} source={suggestion.sourceIds.map(id => <span key={id} className="mr-2">{source(id, answerField(field))}</span>)}
             evidence={suggestion.evidence} disabled={!canReview}
             onAdopt={hasSource ? () => reviseAnswer(suggestion.id, suggestion.answer, suggestion.sourceIds[0]) : undefined}/>;
@@ -274,8 +274,8 @@ export function V5WorkflowPanel({ checkpoint: cp, status, busy, sections, photos
           {fact.sourceId !== "manual" && <p className="mt-1 text-xs text-muted-foreground">来源 · {source(fact.sourceId, { ...fact, kind: "fact" })}</p>}
         </div><Button variant="ghost" onClick={() => setBrief({ ...brief, facts: brief.facts.filter(item => item.id !== fact.id) })}>删除</Button></div>)}
       {brief.missingFields.filter(field => !conflicts.some(conflict => conflict.fieldId === field.id)).map(field => <div key={field.id}>
-        <label className="block text-sm">{field.question}
-          <Textarea aria-label={field.question} value={answers[field.id] || ""}
+        <label className="block text-sm">{recognitionPrompt(field)}
+            <Textarea aria-label={recognitionPrompt(field)} value={answers[field.id] || ""}
             onChange={event => reviseAnswer(field.id, event.target.value)}
             placeholder={simple ? "选填，留空时按现有资料设计" : "可填写资料，或写：未知，按现有资料设计"} rows={2}/>
         </label>

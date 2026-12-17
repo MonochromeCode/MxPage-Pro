@@ -62,6 +62,8 @@ By default, the database is at `prisma/dev.db` and assets are in `storage/`. See
 
 ## Changes in this fork
 
+The facts review page uses short field prompts such as `Enter model` and lists conflict candidates directly. Legacy question text is shortened when displayed.
+
 This repository is a fork of [MxPage](https://github.com/ziguishian/MxPage), created by 灵矩绘境. The [upstream baseline at commit `9351bc2`](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4) already supports the five-step workflow, prompt approval, and sample preview.
 
 | Step | What this fork adds |

@@ -20,6 +20,15 @@ function shortQuestion(label: string) {
   return `${label}${numericOrIdentifier.test(label) ? "是多少" : "是什么"}？`;
 }
 
+/** Keep user facing recognition copy declarative and concise. */
+export function recognitionPrompt(field: { label?: string; question: string }) {
+  const label = conciseProductObservation(field.label || field.question)
+    .replace(/[？?。！!]+$/u, "")
+    .replace(/(?:是多少|是什么|有哪些|哪种|哪个|什么)\s*$/u, "")
+    .trim();
+  return label ? `请填写${label}` : "请补充商品资料";
+}
+
 export function recognitionFieldKey(label: string) {
   return comparableSourceValue(label).toLowerCase();
 }
@@ -60,6 +69,6 @@ export function missingFieldLabel(field: { label?: string; question: string }) {
 export function conflictQuestion(conflict: SourceConflict) {
   const values = [...new Map(conflict.options.map(({ value }) => [comparableSourceValue(value), value])).values()];
   return values.length === 2 && values.every(value => value.length <= 24)
-    ? `${conflict.label}是 ${values[0]} 还是 ${values[1]}？`
+    ? `请确认${conflict.label}，可采用${values[0]}或${values[1]}`
     : `请确认${conflict.label}`;
 }

@@ -62,6 +62,8 @@ npm run dev
 
 ## 与原项目对比
 
+在资料核对页，缺失字段显示为“请填写字段名”，冲突项直接列出可采用的候选值。旧任务中的问句也会转换为简短提示。
+
 本仓库是灵矩绘境开发的 [MxPage](https://github.com/ziguishian/MxPage) 的分支。以下以[原项目提交 `9351bc2`](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4)为基准。该版本已有五步出图、提示词确认和样图预览。
 
 | 环节 | 本分支增加的操作 |

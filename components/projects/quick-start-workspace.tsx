@@ -10,7 +10,7 @@ import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import { validateUploadFiles } from "@/lib/storage/upload-limits";
 import { ApiRequestError, readApiResponse as payload, requestErrorMessage } from "@/lib/utils/request-error";
 
-export function QuickStartWorkspace() {
+export function QuickStartWorkspace({ active = true }: { active?: boolean } = {}) {
   const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -29,6 +29,7 @@ export function QuickStartWorkspace() {
   const uploadDisabled = busy || Boolean(projectId);
   // Outside the square, reject file drops instead of letting the browser open them.
   useEffect(() => {
+    if (!active) return;
     const rejectDrop = (event: globalThis.DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
@@ -40,7 +41,7 @@ export function QuickStartWorkspace() {
       window.removeEventListener("dragover", rejectDrop);
       window.removeEventListener("drop", rejectDrop);
     };
-  }, []);
+  }, [active]);
   function addFiles(incoming: File[]) {
     if (uploadDisabled || !incoming.length) return;
     const next = [...files, ...incoming];
@@ -52,6 +53,7 @@ export function QuickStartWorkspace() {
     setFiles(next);
   }
   useEffect(() => {
+    if (!active) return;
     const onPaste = (event: ClipboardEvent) => {
       if (uploadDisabled || (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]'))) return;
       const images = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith("image/"));
@@ -59,7 +61,7 @@ export function QuickStartWorkspace() {
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [files, uploadDisabled]);
+  }, [active, files, uploadDisabled]);
   const dropHandlers = {
     onDragEnter(event: DragEvent<HTMLDivElement>) {
       if (!event.dataTransfer.types.includes("Files")) return;
@@ -120,7 +122,7 @@ export function QuickStartWorkspace() {
     }
     finally { pending.current = false; setBusy(false); setStage(""); setRetryUncertain(false); }
   }
-  return <section className="flow-page">
+  return <section className="flow-page workbench-upload">
     <FlowSteps step="upload"/>
     <header className="flow-heading"><h1>上传商品素材</h1><p>添加同一商品的原图。最多 8 张，每张不超过 20 MB，第一张作为主图。</p></header>
     <fieldset disabled={uploadDisabled} className="flow-upload-grid">
@@ -132,10 +134,10 @@ export function QuickStartWorkspace() {
             <Button type="button" size="sm" variant="outline" disabled={files.length>=8} onClick={()=>fileInput.current?.click()}>继续添加</Button>
             {previewIndex>0 && <Button type="button" size="sm" variant="outline" onClick={()=>{setFiles([files[previewIndex],...files.filter((_,i)=>i!==previewIndex)]);setPreviewIndex(0);}}>设为主图</Button>}
           </div>
-        </> : <div className="space-y-4 px-4 text-center">
-          <UploadCloud className="mx-auto h-10 w-10 text-muted-foreground"/>
-          <p className="font-medium">拖入商品原图，或粘贴图片</p>
-          <Button variant="outline" type="button" onClick={() => fileInput.current?.click()}>选择商品图片</Button>
+        </> : <div className="workbench-drop-prompt px-4 text-center">
+          <span className="workbench-upload-icon"><UploadCloud size={24} aria-hidden="true"/></span>
+          <p className="text-sm font-medium">拖入商品原图，或粘贴图片</p>
+          <Button type="button" onClick={() => fileInput.current?.click()}>选择商品图片</Button>
         </div>}
       </div>
       <aside className="flow-panel flex min-h-0 flex-col"><h2>素材列表</h2>
@@ -151,6 +153,6 @@ export function QuickStartWorkspace() {
     </fieldset>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {uncertain && <label className="block text-sm"><input type="checkbox" checked={retryUncertain} onChange={e=>setRetryUncertain(e.target.checked)}/> 重新请求结果不确定的分析，可能产生额外费用</label>}
-    <footer className="flow-actions"><span className="text-sm text-muted-foreground">已添加 {files.length} / 8 张</span><Button disabled={!files.length || busy} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}{busy ? stage : "分析商品"}</Button></footer>
+    <footer className="flow-actions"><span className="text-sm tabular-nums text-muted-foreground">已添加 {files.length} / 8 张</span><Button disabled={!files.length || busy} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}{busy ? stage : "分析商品"}</Button></footer>
   </section>;
 }

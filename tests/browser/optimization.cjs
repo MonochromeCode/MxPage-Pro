@@ -66,6 +66,9 @@ module.exports = async function optimization(browser, baseUrl, db) {
   });
   await page.getByLabel('生成时间', { exact: true }).fill(localTime);
   await page.getByRole('button', { name: '预约生成', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: '保存模型密钥' }).waitFor();
+  await page.evaluate(() => localStorage.setItem('mxpage:provider-credentials:v1', JSON.stringify({ apiKey: 'isolated-test-key' })));
+  await page.getByRole('button', { name: '预约生成', exact: true }).click();
   await page.getByText(/生成 · .* · 等待执行/).waitFor();
   await page.reload();
   await page.getByRole('button', { name: '定时任务', exact: true }).click();
@@ -118,15 +121,36 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await desktop.getByRole('heading', { name: '上传商品素材' }).waitFor();
   await desktop.getByRole('button', { name: '批量生成', exact: true }).click();
   await desktop.getByRole('heading', { name: '批量详情页', exact: true }).waitFor();
+  const paste = () => desktop.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+    clipboardData.items.add(new File([png], 'clipboard.png', { type: 'image/png' }));
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await paste();
   await desktop.getByRole('button', { name: '单商品', exact: true }).click();
   await desktop.getByRole('heading', { name: '上传商品素材' }).waitFor();
+  assert.equal(await desktop.getByRole('button', { name: /预览素材/ }).count(), 0);
   await desktop.locator('.workbench-proof img').last().evaluate(img => img.decode());
   await desktop.screenshot({ path: 'test-output/browser-regression/workbench-desktop.png', animations: 'disabled' });
+  await paste();
+  await desktop.getByRole('button', { name: /预览素材.*clipboard.png/ }).waitFor();
+  await desktop.getByRole('button', { name: '批量生成', exact: true }).click();
+  await desktop.getByRole('button', { name: '单商品', exact: true }).click();
+  await desktop.getByRole('button', { name: /预览素材.*clipboard.png/ }).waitFor();
   await desktop.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '任务中心' }).click();
   await desktop.getByRole('heading', { name: '任务中心', exact: true }).waitFor();
+  await desktop.route('**/api/xiaohongshu/topics?*', route => ok(route, { id: firstTopic, title: '选题示例', brief: '你买过哪些本以为会闲置，最后却每天都用的东西？' }));
+  await desktop.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '小红书图文' }).click();
+  const topicPane = desktop.locator('.xhs-topic-pane');
+  await topicPane.getByRole('textbox', { name: '创作要求' }).waitFor();
+  const topicBox = await topicPane.boundingBox();
+  const materialsBox = await desktop.locator('.xhs-material-pane').boundingBox();
+  assert.ok(topicBox && materialsBox && topicBox.x + topicBox.width <= materialsBox.x, 'desktop topic and materials should sit side by side');
+  await desktop.screenshot({ path: 'test-output/browser-regression/workbench-xiaohongshu.png', animations: 'disabled', fullPage: true });
   await desktop.close();
 
-  const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+  const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   await mobile.addInitScript(() => localStorage.setItem('mxpage-theme', 'dark'));
   await mobile.route('**/api/xiaohongshu/topics?*', route => ok(route, { id: firstTopic, title: '选题示例', brief: '选题示例' }));
   await mobile.goto(baseUrl);
@@ -141,6 +165,12 @@ module.exports = async function optimization(browser, baseUrl, db) {
     await mobile.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
     assert.equal(await nav.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
     assert.equal(await mobile.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth), true, name + ' overflows on mobile');
+    if (name === '小红书图文') {
+      const topic = await mobile.locator('.xhs-topic-pane').boundingBox();
+      const materials = await mobile.locator('.xhs-material-pane').boundingBox();
+      assert.ok(topic && materials && topic.y + topic.height <= materials.y, 'mobile materials should follow the topic');
+      await mobile.screenshot({ path: 'test-output/browser-regression/workbench-xiaohongshu-mobile.png', animations: 'disabled', fullPage: true });
+    }
   }
   await mobile.close();
 };

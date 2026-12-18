@@ -52,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="mx-auto min-h-screen max-w-[1600px] px-3 py-3 md:px-6 md:py-5">
         <aside
           id="desktop-sidebar"
-          className="fixed top-5 z-40 hidden h-[calc(100dvh-2.5rem)] w-[var(--sidebar-width)] rounded-2xl border border-border bg-card md:block"
+          className="workspace-sidebar fixed top-5 z-40 hidden h-[calc(100dvh-2.5rem)] w-[var(--sidebar-width)] rounded-2xl border border-border md:block"
           style={{ left: "max(1.5rem, calc((100vw - 1600px) / 2 + 1.5rem))" }}
         >
           <div className="scrollbar-hidden flex h-full flex-col overflow-y-auto rounded-[inherit] p-5">
@@ -121,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ><span className="h-10 w-1 rounded-full bg-border group-hover:bg-muted-foreground group-focus-visible:bg-foreground group-active:bg-foreground"/></div>
         </aside>
 
-        <main id="workspace-main" tabIndex={-1} className="min-w-0 rounded-2xl border border-border bg-card px-3 pb-20 pt-3 sm:px-5 md:ml-[calc(var(--sidebar-width)+1rem)] md:min-h-[calc(100dvh-2.5rem)] md:px-6 md:pt-5 xl:px-8">
+        <main id="workspace-main" tabIndex={-1} className="workspace-surface min-w-0 rounded-2xl border border-border bg-card px-3 pb-20 pt-3 sm:px-5 md:ml-[calc(var(--sidebar-width)+1rem)] md:min-h-[calc(100dvh-2.5rem)] md:px-6 md:pt-5 xl:px-8">
           <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b pb-4">
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               <div className="shrink-0 md:hidden"><UserMenu compact /></div>

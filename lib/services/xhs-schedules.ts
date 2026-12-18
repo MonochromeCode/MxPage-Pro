@@ -9,6 +9,10 @@ export const scheduleSelect = { id: true, kind: true, status: true, dueAt: true,
 const graceMs = 5 * 60_000;
 const interruptedMs = 5 * 60_000;
 
+export function hasScheduleCredentials(credentials: RequestProviderCredentials) {
+  return Boolean(credentials.apiKey || Object.values(credentials.keys ?? {}).some(entry => entry.apiKey));
+}
+
 export function scheduleTime(value: string, now = Date.now()) {
   const dueAt = new Date(value);
   if (!Number.isFinite(dueAt.getTime()) || dueAt.getTime() < now + 15_000 || dueAt.getTime() > now + 90 * 86_400_000)
@@ -36,20 +40,30 @@ export async function schedulePublication(input: { dueAt: string; projectId: str
 const execution = { createDetailRun, submitXhsPublish, getXhsPublishState, fetchTrendTopics };
 export async function tickXhsSchedules(credentials: RequestProviderCredentials, operations = execution) {
   const now = new Date();
-  const missed = await prisma.xhsSchedule.updateMany({ where: { status: "queued", dueAt: { lt: new Date(+now - graceMs) } }, data: {
+  const canGenerate = hasScheduleCredentials(credentials);
+  const cutoff = new Date(+now - graceMs);
+  const noKeyMessage = "当前窗口没有模型 API Key；请保留已配置密钥的应用窗口运行。";
+  const waitingForKey = canGenerate ? { count: 0 } : await prisma.xhsSchedule.updateMany({
+    where: { kind: "generate", status: "queued", dueAt: { lte: now, gte: cutoff }, message: null },
+    data: { message: noKeyMessage },
+  });
+  const missedForKey = await prisma.xhsSchedule.updateMany({ where: { status: "queued", kind: "generate", dueAt: { lt: cutoff }, message: noKeyMessage }, data: {
+    status: "missed", message: "执行窗口内未能接手生成；有窗口报告未配置模型 API Key。请检查 API 配置后重新预约。",
+  } });
+  const missed = await prisma.xhsSchedule.updateMany({ where: { status: "queued", dueAt: { lt: cutoff } }, data: {
     status: "missed", message: "错过执行时间，未补跑。请重新安排。",
   } });
   const interrupted = await prisma.xhsSchedule.updateMany({ where: { status: "running", updatedAt: { lt: new Date(+now - interruptedMs) } }, data: {
     status: "uncertain", message: "执行中断，请先查看作品或账号记录。系统不会自动重试。",
   } });
-  const canGenerate = Boolean(credentials.apiKey || Object.values(credentials.keys ?? {}).some(entry => entry.apiKey));
+  const changed = Boolean(waitingForKey.count || missedForKey.count || missed.count || interrupted.count);
   const job = await prisma.xhsSchedule.findFirst({ where: { status: "queued", ...(!canGenerate ? { kind: "publish" } : {}),
     dueAt: { lte: now, gte: new Date(+now - graceMs) },
   }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] });
-  if (!job) return Boolean(missed.count || interrupted.count);
+  if (!job) return changed;
   const projectId = job.kind === "generate" ? `xhs-schedule-${job.id}` : job.projectId;
-  const claim = await prisma.xhsSchedule.updateMany({ where: { id: job.id, status: "queued" }, data: { status: "running" } });
-  if (!claim.count) return Boolean(missed.count || interrupted.count);
+  const claim = await prisma.xhsSchedule.updateMany({ where: { id: job.id, status: "queued" }, data: { status: "running", message: null } });
+  if (!claim.count) return changed;
   let status = "failed", message = "任务未完成。";
   try {
     if (!projectId) throw new Error("找不到预约作品。");

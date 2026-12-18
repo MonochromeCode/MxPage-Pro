@@ -218,14 +218,14 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       .catch(() => { if (!cancelled) setSimilarPosts([]); });
     return () => { cancelled = true; };
   }, [id, social?.title, social?.caption]);
-  return <section className="mx-auto max-w-4xl space-y-6">
+  return <section className="xhs-writing-desk mx-auto max-w-5xl space-y-5">
     <PageHeader title="小红书图文" description="从选题开始，生成标题、正文、话题和配图。"/>
     {localPublisherEnabled && <XhsSchedulePanel/>}
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
-    {!id ? <div className="space-y-4">
-      <div className="space-y-2">
+    {!id ? <div className="xhs-compose">
+      <div className="xhs-topic-pane space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="xhs-brief" className="text-sm font-medium">你想发什么？</label>
+          <label htmlFor="xhs-brief" className="text-lg font-semibold">你想发什么？</label>
           <div className="flex flex-wrap items-center gap-3">
             {recentProjectId && <Link className="text-sm underline" href={`/xiaohongshu?project=${encodeURIComponent(recentProjectId)}`}>打开上次作品</Link>}
             <Button type="button" variant="outline" size="sm" disabled={busy || topicLoading} onClick={suggestTopic}>换个选题</Button>
@@ -236,7 +236,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
         {suggestedTrend && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="xhs-material-pane min-w-0 space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium">内容目的<select aria-label="内容目的" value={contentGoal} onChange={e=>setContentGoal(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>产品介绍</option><option>使用记录</option><option>步骤教程</option><option>选购对比</option><option>问题解答</option><option>清单分享</option></select></label>
         <label className="space-y-2 text-sm font-medium">账号口吻<select aria-label="账号口吻" value={voice} onChange={e=>setVoice(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>自然分享</option><option>品牌说明</option><option>中性科普</option></select></label>
       </div>
@@ -247,7 +248,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       <p className="text-xs leading-6 text-muted-foreground">可以在要求中指定风格，也可以让系统按主题选。生成多张时，支持参考图的模型会先出封面，再用封面统一内页风格。</p>
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
-      <Button className="h-12 w-full" disabled={busy || !brief.trim()} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button>
+      </div>
+      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !brief.trim()} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
     </div> : <>
       <div className="space-y-3 rounded-2xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -24,7 +24,7 @@ const labels: Record<string, string> = { WAITING_IDENTITY:"等待确认产品角
 import { ApiRequestError, fetchApiProgress, readApiResponse as data, requestErrorMessage } from "@/lib/utils/request-error";
 const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(data);
 
-export function BatchDetailWorkspace({ translation = false }: { translation?: boolean }) {
+export function BatchDetailWorkspace({ translation = false, active = true }: { translation?: boolean; active?: boolean }) {
   const router = useRouter();
   const imageModels = useImageCapabilities(translation ? "edit" : "hero,detail");
   const storageKey = translation ? "mxpage:last-translation-batch" : "mxpage:last-detail-batch";
@@ -58,7 +58,7 @@ export function BatchDetailWorkspace({ translation = false }: { translation?: bo
   useEffect(() => { try { const id = new URLSearchParams(window.location.search).get("batch") || (!translation ? localStorage.getItem(storageKey) : null); if (id) { setBatchId(id); if (translation) translationQueue.watch(id); } } catch {} }, []);
   useEffect(() => { const urls = groups.map(g => URL.createObjectURL(g.files[0])); setPreviews(urls); return () => urls.forEach(URL.revokeObjectURL); }, [groups]);
   useEffect(() => {
-    if (!batchId) return;
+    if (!active || !batchId) return;
     let disposed = false, failures = 0;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -69,7 +69,7 @@ export function BatchDetailWorkspace({ translation = false }: { translation?: bo
     }
     void poll();
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
-  }, [batchId]);
+  }, [active, batchId]);
   function choose(files: File[]) {
     try {
       if (translation && uploadMode !== "folder") {

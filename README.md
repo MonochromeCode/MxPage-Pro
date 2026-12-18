@@ -4,7 +4,7 @@
 
 [下载桌面版](https://github.com/MonochromeCode/MxPage/releases) · [源码运行](#源码运行) · [生成案例](docs/examples/README.md) · [English](README.en.md)
 
-[![MxPage-Pro：从商品原图到整套主图与详情页](docs/mxpage-banner.webp)](docs/screenshots/README.md)
+[![MxPage-Pro 商品详情页工作台：单商品与批量切换、上传素材](docs/screenshots/current/detail-workbench.png)](docs/screenshots/current/detail-workbench.png)
 
 ## 主要功能
 
@@ -19,9 +19,15 @@
 
 **先核对，再批量生成。** 商品型号、规格和小字可对照原图确认；AI 补充内容只是建议。详情页先生成一张样图，方便你检查商品外观、文字和风格，再决定是否生成剩余图片。
 
-**小红书选题和发布可分开安排。** 刷新创作页、点「换个选题」或到达预约时间时，都会从百度热搜获取适合讨论的生活话题，尽量避开近期重复。桌面版可填入创作中心，首次需登录；网页版可在 `.env` 中设置 `XHS_LOCAL_WEB_PUBLISH=1`，重启后从本机地址使用。预约执行时需保持应用窗口打开，发布还需保留已核对的草稿和登录会话。错过超过 5 分钟的预约不会补跑。
+**小红书选题和发布可分开安排。** 刷新创作页、点「换个选题」或到达预约时间时，都会从百度热搜获取适合讨论的生活话题，尽量避开近期重复。桌面版可填入创作中心，首次需登录；网页版可在 `.env` 中设置 `XHS_LOCAL_WEB_PUBLISH=1`，重启后从本机地址使用。预约生成时需配置模型 API Key，并让已配置的应用窗口保持打开；预约发布需保留已核对的草稿和登录会话。错过超过 5 分钟的预约不会补跑。
 
 [详情页五步教程](docs/detail-experience/five-step-workflow.md) · [小红书指南](docs/xiaohongshu-one-click.md) · [翻译指南](docs/translation-workflow.md) · [任务恢复](docs/global-task-queue.md)
+
+## 小红书创作页
+
+[![小红书创作页：左侧编辑选题，右侧设置文案口吻和素材](docs/screenshots/current/xiaohongshu-workbench.png)](docs/screenshots/current/xiaohongshu-workbench.png)
+
+[查看手机端深色模式](docs/screenshots/README.md#手机端)
 
 ## 下载安装
 

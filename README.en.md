@@ -4,7 +4,7 @@ Turn product photos into listing images and detail pages, translate image batche
 
 [Download the desktop app](https://github.com/MonochromeCode/MxPage/releases) · [Run from source](#run-from-source) · [Examples](docs/examples/README.md) · [简体中文](README.md)
 
-[![MxPage-Pro: from product photos to hero and detail images](docs/mxpage-banner.webp)](docs/screenshots/README.md)
+[![MxPage-Pro detail page workspace with single and batch modes and image upload](docs/screenshots/current/detail-workbench.png)](docs/screenshots/current/detail-workbench.png)
 
 ## Main features
 
@@ -19,9 +19,15 @@ Switch between single product and batch creation on the home page. Open translat
 
 **Review before generating the full set.** Compare model numbers, specifications, and small print against the source photos. AI suggestions require your approval. Generate one style sample to check the product, text, and visuals before making the remaining images.
 
-**Schedule creation and publication separately.** Page reloads, topic changes, and scheduled generation fetch current lifestyle topics from Baidu's trending board and avoid recent repeats where possible. The desktop app can fill a Creator Center draft after you sign in. For the local web app, set `XHS_LOCAL_WEB_PUBLISH=1` in `.env`, restart, and use the loopback address. Keep the app window open at the scheduled time and keep the reviewed draft and browser session open for publication. Jobs more than five minutes overdue are skipped.
+**Schedule creation and publication separately.** Page reloads, topic changes, and scheduled generation fetch current lifestyle topics from Baidu's trending board and avoid recent repeats where possible. The desktop app can fill a Creator Center draft after you sign in. For the local web app, set `XHS_LOCAL_WEB_PUBLISH=1` in `.env`, restart, and use the loopback address. For scheduled generation, configure a model API key and leave the configured app window open. For scheduled publication, keep the reviewed draft and browser session open. Jobs more than five minutes overdue are skipped.
 
 [Detail pages in five steps](docs/detail-experience/five-step-workflow.md) · [Xiaohongshu guide](docs/xiaohongshu-one-click.md) · [Translation guide](docs/translation-workflow.md) · [Task recovery](docs/global-task-queue.md)
+
+## Xiaohongshu workspace
+
+[![Xiaohongshu editor with topic editing on the left and materials and voice settings on the right](docs/screenshots/current/xiaohongshu-workbench.png)](docs/screenshots/current/xiaohongshu-workbench.png)
+
+[See the mobile dark theme](docs/screenshots/README.md#手机端)
 
 ## Install the desktop app
 

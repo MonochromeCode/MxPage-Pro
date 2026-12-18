@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { canAccessXhsPublisher } from "@/lib/services/xhs-publisher-access";
 import { readProviderCredentialsFromRequest } from "@/lib/services/provider-runtime";
-import { scheduleGeneration, schedulePublication, scheduleSelect, tickXhsSchedules } from "@/lib/services/xhs-schedules";
+import { hasScheduleCredentials, scheduleGeneration, schedulePublication, scheduleSelect, tickXhsSchedules } from "@/lib/services/xhs-schedules";
 import { fail, handleRouteError, ok } from "@/lib/utils/route";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,12 @@ export async function POST(request: NextRequest) {
   if (!allowed(request, true)) return blocked();
   try {
     const input = schema.parse(await request.json());
-    if (input.action === "generate") return ok(await scheduleGeneration(input));
+    if (input.action === "generate") {
+      if (!hasScheduleCredentials(readProviderCredentialsFromRequest(request))) {
+        return fail("PROVIDER_CREDENTIALS_MISSING", "请先在当前窗口的 API 配置中保存模型密钥，再预约生成。", null, 400);
+      }
+      return ok(await scheduleGeneration(input));
+    }
     if (input.action === "publish") return ok(await schedulePublication(input));
     if (input.action === "cancel") {
       const result = await prisma.xhsSchedule.updateMany({ where: { id: input.id, status: "queued" }, data: { status: "canceled", approvalId: null, message: "已取消。" } });

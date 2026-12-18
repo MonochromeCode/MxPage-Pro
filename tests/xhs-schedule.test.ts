@@ -22,7 +22,15 @@ test("local schedules select fresh topics, claim once, and never replay uncertai
   assert.equal(rejected.status, 403);
   const due = new Date(now - 1000), old = new Date(now - 6 * 60_000);
   await prisma.xhsSchedule.update({ where: { id: first.id }, data: { dueAt: due } });
-  assert.equal(await tickXhsSchedules({}), false, "a tab without model credentials leaves generation queued");
+  assert.equal(await tickXhsSchedules({}), true, "report the missing key without claiming the generation");
+  const waiting = await prisma.xhsSchedule.findUniqueOrThrow({ where: { id: first.id } });
+  assert.equal(waiting.status, "queued");
+  assert.match(waiting.message ?? "", /API Key/);
+  assert.equal(await tickXhsSchedules({}), false, "identical checks do not update the same row repeatedly");
+  const missingKey = await scheduleGeneration({ dueAt: time });
+  await prisma.xhsSchedule.update({ where: { id: missingKey.id }, data: { dueAt: due } });
+  await tickXhsSchedules({});
+  await prisma.xhsSchedule.update({ where: { id: missingKey.id }, data: { dueAt: old } });
   await prisma.xhsSchedule.update({ where: { id: second.id }, data: { dueAt: old } });
   const publish = await prisma.xhsSchedule.create({ data: {
     kind: "publish", dueAt: new Date(now), label: "mock publication", projectId: "mock-project", approvalId: randomUUID(), contentHash: "a".repeat(64),
@@ -51,6 +59,9 @@ test("local schedules select fresh topics, claim once, and never replay uncertai
   await tickXhsSchedules(credentials, operations);
   await tickXhsSchedules(credentials, operations);
   assert.deepEqual(calls.sort(), ["generate", "publish"]);
+  const expiredWithoutKey = await prisma.xhsSchedule.findUniqueOrThrow({ where: { id: missingKey.id } });
+  assert.equal(expiredWithoutKey.status, "missed");
+  assert.match(expiredWithoutKey.message ?? "", /API Key/);
   for (const [id, status] of [[first.id, "started"], [second.id, "missed"], [publish.id, "uncertain"], [interrupted.id, "uncertain"]]) {
     assert.equal((await prisma.xhsSchedule.findUniqueOrThrow({ where: { id } })).status, status);
   }

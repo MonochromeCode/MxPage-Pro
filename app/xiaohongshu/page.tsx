@@ -5,5 +5,5 @@ import { canAccessXhsPublisher } from "@/lib/services/xhs-publisher-access";
 export const dynamic = "force-dynamic";
 
 export default function XiaohongshuPage({ searchParams }: { searchParams: { project?: string } }) {
-  return <XiaohongshuQuickCreate initialProjectId={searchParams.project} localPublisherEnabled={canAccessXhsPublisher(headers().get("host"))}/>;
+  return <XiaohongshuQuickCreate key={searchParams.project ?? "new"} initialProjectId={searchParams.project} localPublisherEnabled={canAccessXhsPublisher(headers().get("host"))}/>;
 }

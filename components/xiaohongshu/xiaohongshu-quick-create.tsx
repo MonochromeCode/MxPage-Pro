@@ -38,9 +38,19 @@ function needsRetryConsent(checkpoint: XiaohongshuCheckpoint) {
 }
 async function data(response: Response) { const body = await response.json(); if (!body.success) throw new Error(body.error?.message || "请求失败"); return body.data; }
 const post = (url: string, body: unknown = {}) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(data);
+
+const topicIdeas = [
+  { goal: "清单分享", brief: "写一篇给租房新手的小玄关收纳清单，按钥匙、鞋和随身包分类，给出不打孔的做法。自然分享口吻，5 张图。" },
+  { goal: "步骤教程", brief: "写一篇桌面理线教程，从区分常用线和备用线开始，讲清固定位置和给插头留出空间。用 5 张简洁图解。" },
+  { goal: "步骤教程", brief: "写一篇小衣柜换季整理指南，讲清筛选、分类、归位和给常穿衣服留空间的顺序。自然语气，5 张竖图。" },
+  { goal: "清单分享", brief: "写一篇周末短途出门的轻装清单，按随身物、换洗衣物和天气备选分类。用 5 张图呈现，避免虚构个人经历。" },
+  { goal: "问题解答", brief: "写一篇窄厨房台面整理指南，按备菜、清洗、随手取用划分位置，给出能按自己厨房调整的做法。用 5 张图。" },
+  { goal: "清单分享", brief: "写一篇买菜前的冰箱盘点清单，讲清先查已有食材、写采购清单、把需要优先使用的食材放在容易看到的位置。用 5 张图。" },
+];
 export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled }: { initialProjectId?: string; localPublisherEnabled: boolean }) {
   const router = useRouter();
   const [brief, setBrief] = useState("");
+  const [recentProjectId, setRecentProjectId] = useState<string>();
   const [contentGoal, setContentGoal] = useState("产品介绍");
   const [voice, setVoice] = useState("自然分享");
   const [sourceNotes, setSourceNotes] = useState("");
@@ -62,12 +72,30 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const locked = useRef(false);
   const uploaded = useRef(0);
   const chooser = useRef<HTMLInputElement>(null);
+  const topicIndex = useRef<number>();
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const canResume = run && !active && run.status !== "COMPLETED";
   const requiresRetryConsent = canResume ? needsRetryConsent(run.checkpoint) : false;
   const retryApproved = !!run && retryApprovedRunId === run.id;
-  useEffect(() => { if (!initialProjectId) { try { setId(localStorage.getItem("mxpage:last-xhs-project") || undefined); } catch {} } }, [initialProjectId]);
+  function suggestTopic() {
+    let previous = topicIndex.current;
+    try {
+      const saved = sessionStorage.getItem("mxpage:last-xhs-topic");
+      if (previous === undefined && saved !== null) previous = Number(saved);
+    } catch {}
+    const available = topicIdeas.map((_, index) => index).filter(index => index !== previous);
+    const index = available[Math.floor(Math.random() * available.length)];
+    topicIndex.current = index;
+    try { sessionStorage.setItem("mxpage:last-xhs-topic", String(index)); } catch {}
+    setBrief(topicIdeas[index].brief);
+    setContentGoal(topicIdeas[index].goal);
+  }
+  useEffect(() => {
+    if (initialProjectId) return;
+    try { setRecentProjectId(localStorage.getItem("mxpage:last-xhs-project") || undefined); } catch {}
+    if (topicIndex.current === undefined) suggestTopic();
+  }, [initialProjectId]);
   useEffect(() => { const urls = files.map(f=>URL.createObjectURL(f)); setPreviews(urls); return ()=>urls.forEach(URL.revokeObjectURL); }, [files]);
   useEffect(() => {
     if (!id) return;
@@ -138,7 +166,28 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     await control("resume", { retryUncertain: Boolean(requiresRetryConsent && retryApproved) });
   }
   async function copy(text: string) { try { await navigator.clipboard.writeText(text); toast.success("已复制"); } catch { toast.error("复制失败，请选择文字手动复制。"); } }
-  function reset() { setId(undefined);setProject(null);setRun(null);setFiles([]);setBrief("");setContentGoal("产品介绍");setVoice("自然分享");setSourceNotes("");setError("");setActionError("");setRetryApprovedRunId(null);uploaded.current=0;try{localStorage.removeItem("mxpage:last-xhs-project");}catch{} if(initialProjectId) router.replace("/xiaohongshu"); }
+  function reset() {
+    if (id) {
+      setRecentProjectId(id);
+      try { localStorage.setItem("mxpage:last-xhs-project", id); } catch {}
+    }
+    if (initialProjectId) {
+      router.replace("/xiaohongshu");
+      return;
+    }
+    setId(undefined);
+    setProject(null);
+    setRun(null);
+    setFiles([]);
+    setSelectedSourceFacts({});
+    suggestTopic();
+    setVoice("自然分享");
+    setSourceNotes("");
+    setError("");
+    setActionError("");
+    setRetryApprovedRunId(null);
+    uploaded.current = 0;
+  }
   const social = project?.modelSnapshot?.socialPost;
   const tags = social?.hashtags.map(t=>`#${t.replace(/^#+/,"")}`).join(" ") || "";
   const audit = social ? auditXhsPost(social) : [];
@@ -157,7 +206,16 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     <header><p className="text-sm text-muted-foreground">小红书创作</p><h1 className="mt-3 text-3xl font-semibold">说出想法，生成一篇完整图文</h1><p className="mt-3 text-muted-foreground">配图、标题、正文、标签，一次完成。</p></header>
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
     {!id ? <div className="space-y-4">
-      <label className="block space-y-2 text-sm font-medium">你想发什么？<Textarea aria-label="创作要求" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} rows={6} placeholder="例如：给租房新手做一篇低成本收纳指南，语气自然，奶油色插画风，5张图。不要编造真实使用经历。"/></label>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="xhs-brief" className="text-sm font-medium">你想发什么？</label>
+          <div className="flex flex-wrap items-center gap-3">
+            {recentProjectId && <Link className="text-sm underline" href={`/xiaohongshu?project=${encodeURIComponent(recentProjectId)}`}>打开上次作品</Link>}
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={suggestTopic}>换个选题</Button>
+          </div>
+        </div>
+        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} rows={6} placeholder="填写想创作的主题、风格和配图张数。"/>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium">内容目的<select aria-label="内容目的" value={contentGoal} onChange={e=>setContentGoal(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>产品介绍</option><option>使用记录</option><option>步骤教程</option><option>选购对比</option><option>问题解答</option><option>清单分享</option></select></label>
         <label className="space-y-2 text-sm font-medium">账号口吻<select aria-label="账号口吻" value={voice} onChange={e=>setVoice(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>自然分享</option><option>品牌说明</option><option>中性科普</option></select></label>

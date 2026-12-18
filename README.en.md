@@ -37,6 +37,8 @@ You can also copy the title, caption and hashtags and download the image set for
 
 [Xiaohongshu guide](docs/xiaohongshu-one-click.md)
 
+The new-post page suggests an editable topic. Use the change-topic button to get another suggestion.
+
 ## Translate existing product images
 
 Open **Image Translation** to upload one image, a set, or a folder and preview its grouping. You can select multiple target languages from the ten available languages at once. Every language is translated directly from the original and saved separately. The result page shows upload and per-image progress, with original comparison, long-page preview, ZIP and stitched-image exports.

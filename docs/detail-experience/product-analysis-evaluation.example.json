@@ -1,0 +1,15 @@
+[
+  {
+    "id": "synthetic-example-only",
+    "expected": {
+      "productName": "演示商品",
+      "material": null,
+      "styleTags": ["简约", "哑光"]
+    },
+    "actual": {
+      "productName": "演示商品",
+      "material": "铝合金",
+      "styleTags": ["简约", "复古"]
+    }
+  }
+]

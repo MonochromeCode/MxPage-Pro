@@ -44,6 +44,14 @@ test("sparse facts replace unsupported jobs instead of repeating unknown-paramet
  const withEvidence=evidenceAwareSlots({...brief,facts:[...brief.facts,{id:"heat",label:"加热",value:"说明书已确认的加热路径",sourceId:"description",use:"principle"}]},5,8);
  assert.ok(withEvidence.some(s=>s.role==="加热原理"));
 });
+test("scale-reference scenes require a confirmed dimensional fact",()=>{
+ const sparse={...brief,category:"kitchen_appliances",facts:[],benefits:[]};
+ const slots=evidenceAwareSlots(sparse,0,20);
+ assert.ok(slots.every(slot=>!/尺度关系|手持尺度|人与产品的尺度/.test(slot.role)));
+ const confirmed={...sparse,facts:[{id:"height",label:"机身高度",value:"18 cm（商品资料已确认）",sourceId:"manual",use:"specification" as const}]};
+ const withSize=evidenceAwareSlots(confirmed,0,20);
+ assert.ok(withSize.some(slot=>/尺度关系|手持尺度|人与产品的尺度/.test(slot.role)));
+});
 test("V5 complete independent prompts, factual parameters and layout validation",()=>{
   const s=strategy(),d=direction(0),prompt=compilePrompt(brief,s,d);
   for(const value of [brief.identity,...s.visualSystem.palette,s.visualSystem.identity,d.camera,d.productScale,"无新增文字","约 4 L（以说明书为准）"]) assert.ok(prompt.includes(value));

@@ -60,14 +60,16 @@ export function evidenceAwareSlots(brief: ProductBrief, hero: number, detail: nu
   const route: Record<string,string[]> = {
     kitchen_appliances:["从食材准备到餐桌的生活场景组合","上盖、面板与机身的可见部位导览","早餐与晚餐的餐食搭配灵感","前部显示区与按键的可见位置说明","备餐区、盛放区与用餐区的空间组织","选购时如何核对用餐需求与产品资料","食材与餐具的准备关系","整机与局部的外观选择依据"],
     home_appliances:["整机轮廓与空间关系","可见接触部位","握持与支撑位置","可见连接细节","家具边缘的摆放关系","机身色彩与家居搭配","外观视角组合","日常收纳位置"],
-    beauty_fragrance:["瓶体或膏体的可见形态","表面与边缘光泽","开口与盖体细节","手持尺度关系","梳妆台与日常搭配","晨间准备场景","外包装可见信息","随身携带场景"],
+     beauty_fragrance:["瓶体或膏体的可见形态","表面与边缘光泽","开口与盖体细节","瓶体与标签的可见细节","梳妆台与日常搭配","晨间准备场景","外包装可见信息","随身携带场景"],
     laundry_cleaning:["包装外观与识别","取用位置与收纳关系","洗护空间搭配","外包装封口细节","旅行洗护场景","衣物分类的通用场景","片体可见范围","包装与日常洗护位置"],
   };
-  const alternatives=route[brief.category] || ["主体轮廓与空间","可见局部细节","表面与色彩关系","实际摆放语境","人与产品的尺度关系","接触与支撑位置","不同使用环境","外观选择信息"];
+  const dimensionalReference = known(/尺寸|长度|宽度|高度|直径|长宽高/) ? ["人与产品的尺度关系"] : [];
+  const alternatives=[...(route[brief.category] || ["主体轮廓与空间","可见局部细节","表面与色彩关系","实际摆放语境","产品与环境的摆放关系","接触与支撑位置","不同使用环境","外观选择信息"]), ...dimensionalReference];
   const replacements=productIntroduction?alternatives.map(role=>role.replace("选购时如何核对用餐需求与产品资料","从备餐台面到用餐空间的搭配")):alternatives;
   const unsupported=(role:string) => /原理|加热|过滤|天气|电源续航|性能/.test(role) && !known(/原理|加热|滤芯|防水|续航|性能|协议/)
     || /内胆|材质|配方|香调|香型/.test(role) && !known(/内胆|材质|配方|香调|香型|成分/)
     || /规格|尺寸|容量|重量/.test(role) && !known(/尺寸|容量|重量|功率|规格|型号/)
+    || /尺度关系|手持尺度|人与产品的尺度/.test(role) && !known(/尺寸|长度|宽度|高度|直径|长宽高/)
     || /菜单|档位|操作|步骤|清洁|维护|保养|使用方式/.test(role) && !brief.facts.some(f=>f.use==="operation")
     || /配件|包装|礼盒/.test(role) && !brief.facts.some(f=>f.use==="contents");
   let cursor=0;

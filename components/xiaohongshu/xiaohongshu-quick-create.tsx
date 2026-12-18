@@ -198,7 +198,7 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
          {sourceChecks.length > 0 ? <div className="space-y-2">{sourceChecks.map((item,index)=><div key={item.text+index} className="rounded-lg bg-white/70 p-3"><p>文案：{item.text}</p><p className="mt-1 text-xs">素材原文：{item.evidence || "未提供"}</p><p className="mt-1 text-xs">{item.message}</p></div>)}</div> : (social.claimChecks?.length ?? 0) === 0 && <p className="text-xs">没有逐句出处记录。请对照已核实素材，检查文案中的事实、体验和数字。</p>}
          {similarPosts.length > 0 && <div className="space-y-1 border-t border-amber-300/60 pt-3"><p className="font-medium">与近期笔记相似</p>{similarPosts.map(item=><p key={item.id} className="text-xs">{item.projectName} · {item.title} · 文本相似提示 {item.score}%</p>)}<p className="text-xs text-amber-900/80">可以围绕另一个真实问题补充新信息；相似度仅作提醒。</p></div>}
        </div>}
-       <p className="text-xs text-muted-foreground">文案与图片由模型生成，发布前请核对事实、文字和画面。结果会保留在“我的作品”。</p>
+        <p className="text-xs text-muted-foreground">文案与配图由 AI 生成，发布前请核对事实、文字和画面；发布配图时，请按小红书发布界面的要求标识 AI 生成内容。结果会保留在“我的作品”。</p>
     </>}
   </section>;
 }

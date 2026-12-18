@@ -88,6 +88,7 @@
 - Official repository: https://github.com/ziguishian/MxPage. Chinese guide: README.md; English guide: README.en.md. Downloads: https://github.com/ziguishian/MxPage/releases/latest. Source main may contain changes not yet packaged in a release.
 - What it does: turn product reference images and known facts into hero images, detail panels, translated product images and Xiaohongshu / RED posts; export images, ZIPs and stitched detail images.
 - Xiaohongshu: 1–8 portrait cards, five built-in layout prompt styles with per-task snapshots, and thumbnail/full-image gallery navigation. Explicit user style preferences take priority and existing tasks keep their saved prompts. The task page links to API call history and requires consent before retrying requests with uncertain outcomes.
+- Xiaohongshu result pages identify AI-generated artwork and remind users to apply the platform’s AI-content label when publishing.
 - New multi-card Xiaohongshu tasks use the first saved cover as a visual style reference for generation, resume, and inner-card repainting when the image model accepts references. Inner cards keep their own layouts, and original uploads remain the source for product appearance.
 - The Xiaohongshu gallery animates queued and generating cards. New captions and on-image copy omit corrective asides and preserve factual values and usage warnings.
 - Who it is for: e-commerce operators, cross-border sellers, designers and self-hosting teams. It does not publish to seller accounts or export a hosted storefront.
@@ -99,6 +100,7 @@
 ## Product facts
 
 - New detail tasks pause after storyboarding with all image prompts expanded on one page for editing and shared approval. Saving drafts makes no model request; approving all pages starts generation using the exact approved prompts. Refresh/resume retain saved edits; stale revisions are rejected and repeated confirmation is idempotent. Single and batch detail entry points require this approval; older tasks and XHS keep their prior flow.
+- Detail-page planning uses hand-held or person-to-product scale references only when confirmed dimensional facts are available. The local evaluate:product-analysis script compares user-provided, human-labeled recognition results without images or model calls; its example data is synthetic and is not an accuracy claim.
 
 - Counts accept 0–10 HERO and 0–20 DETAIL across configuration and batch entry points, with a combined minimum of one. Either type may be zero; saving, reopening, regeneration and export preserve it. Merged snapshot patches also reject 0+0. Mock workflow coverage verifies 3+0, 0+1, 0+4 and 1+0 without extra images or requests on replay.
 - Model discovery distinguishes missing local credentials from upstream HTTP 401/403 without retrying. Failed refreshes/saves preserve browser credentials; switching service addresses clears the old key. Explicit form credentials take priority and wrong-service header credentials are not reused for discovery.

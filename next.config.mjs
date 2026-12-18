@@ -7,7 +7,7 @@ const nextConfig = {
   ...(process.env.MXPAGE_TEST_TSCONFIG ? { typescript: { tsconfigPath: process.env.MXPAGE_TEST_TSCONFIG } } : {}),
   experimental: {
     ...(distDir === ".next-desktop" ? { cpus: 2 } : {}),
-    serverComponentsExternalPackages: ["sharp"],
+    serverComponentsExternalPackages: ["sharp", "playwright-core"],
     serverActions: {
       bodySizeLimit: "10mb",
     },

@@ -1,0 +1,182 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+
+import { prisma } from "@/lib/db/prisma";
+import { visibleProjectsWhere } from "@/lib/services/project-visibility";
+import { env } from "@/lib/utils/env";
+import { buildXhsPublishBody, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+
+const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
+type StoredState = { status: XhsPublishStatus; projectId?: string; contentHash?: string; updatedAt: string; message?: string };
+type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; state?: StoredState; busy: boolean };
+const runtime: Runtime = (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher ?? { busy: false };
+(globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher = runtime;
+
+function statePath() { return path.join(path.resolve(process.cwd(), env.STORAGE_ROOT), "xiaohongshu-publisher", "state.json"); }
+async function saveState(state: StoredState) {
+  const filename = statePath();
+  const temporary = filename + ".tmp";
+  await fs.mkdir(path.dirname(filename), { recursive: true });
+  await fs.writeFile(temporary, JSON.stringify(state, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  try {
+    await fs.rename(temporary, filename);
+  } finally {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+  }
+  runtime.state = state;
+}
+async function loadState(): Promise<StoredState> {
+  if (runtime.state) return runtime.state;
+  let stored: StoredState;
+  try {
+    stored = JSON.parse(await fs.readFile(statePath(), "utf8")) as StoredState;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    stored = { status: "idle", updatedAt: new Date().toISOString() };
+  }
+  runtime.state ??= stored.status === "submitting"
+    ? { ...stored, status: "uncertain", message: "上次提交时应用退出。请先去账号主页核实发布结果。" }
+    : stored;
+  return runtime.state;
+}
+function profilePath() {
+  return path.join(env.APP_USER_DATA_DIR || path.join(os.homedir(), ".mxpage-pro"), "xiaohongshu", "browser-profile");
+}
+function chromeExecutableCandidates() {
+  if (process.env.XHS_CHROME_EXECUTABLE) return [process.env.XHS_CHROME_EXECUTABLE];
+  if (process.platform === "win32") return [
+    path.join(process.env.PROGRAMFILES || "C:/Program Files", "Google/Chrome/Application/chrome.exe"),
+    path.join(process.env["PROGRAMFILES(X86)"] || "C:/Program Files (x86)", "Google/Chrome/Application/chrome.exe"),
+    path.join(process.env.LOCALAPPDATA || "C:/Users/Default/AppData/Local", "Google/Chrome/Application/chrome.exe"),
+    path.join(process.env.PROGRAMFILES || "C:/Program Files", "Microsoft/Edge/Application/msedge.exe"),
+    path.join(process.env["PROGRAMFILES(X86)"] || "C:/Program Files (x86)", "Microsoft/Edge/Application/msedge.exe"),
+  ];
+  if (process.platform === "darwin") return [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  ];
+  return ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
+}
+async function ensureBrowser() {
+  if (runtime.context && runtime.page && !runtime.page.isClosed()) return runtime.page;
+  const candidates = await Promise.all(chromeExecutableCandidates().map(async candidate => {
+    try { await fs.access(candidate); return candidate; } catch { return null; }
+  }));
+  const executablePath = candidates.find((candidate): candidate is string => Boolean(candidate));
+  if (!executablePath) throw new Error("没有找到 Chrome、Edge 或 Chromium。安装其中一个浏览器后再试。");
+  runtime.context = await chromium.launchPersistentContext(profilePath(), { executablePath, headless: false, viewport: null, args: ["--start-maximized"] });
+  runtime.page = runtime.context.pages()[0] ?? await runtime.context.newPage();
+  const page = runtime.page;
+  page.on("framenavigated", frame => {
+    if (frame === page.mainFrame() && runtime.preparedPage === page) runtime.preparedPage = undefined;
+  });
+  return runtime.page;
+}
+function isCreatorEditor(page: Page) {
+  const url = new URL(page.url());
+  return url.origin === creatorUrl.origin && url.pathname === creatorUrl.pathname;
+}
+async function projectImages(projectId: string) {
+  const visible = await visibleProjectsWhere(prisma);
+  const project = await prisma.project.findFirst({
+    where: { AND: [visible, { id: projectId, platform: "xiaohongshu" }] },
+    include: { sections: { orderBy: { order: "asc" }, include: { currentImageAsset: true } } },
+  });
+  if (!project) throw new Error("找不到这篇小红书作品。");
+  const assets = project.sections.map(section => section.currentImageAsset).filter((asset): asset is NonNullable<typeof asset> => Boolean(asset));
+  if (!assets.length || assets.length !== project.sections.length) throw new Error("请先生成全部配图。");
+  const root = await fs.realpath(path.resolve(process.cwd(), env.STORAGE_ROOT));
+  return Promise.all(assets.map(async asset => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(asset.mimeType || "")) throw new Error("小红书发布暂不支持这类图片格式：" + asset.fileName);
+    const filename = await fs.realpath(path.resolve(root, asset.filePath));
+    const relative = path.relative(root, filename);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("配图路径无效。");
+    await fs.access(filename);
+    return filename;
+  }));
+}
+export async function getXhsPublishState() {
+  const state = await loadState();
+  return { ...state, browserAttached: Boolean(runtime.preparedPage && !runtime.preparedPage.isClosed()) };
+}
+export async function prepareXhsPublish(input: { projectId: string; title: string; caption: string; hashtags: string[] }) {
+  if (env.APP_RUNTIME !== "desktop") throw new Error("小红书发布仅在本机桌面版可用。");
+  if (runtime.busy) throw new Error("发布流程正在运行，请稍候。");
+  runtime.busy = true;
+  try {
+    const current = await loadState();
+    const contentHash = xhsPublishContentHash(input.title, input.caption, input.hashtags);
+    if (current.status === "uncertain" || current.status === "submitting") throw new Error("上次提交结果还不确定。请先到小红书创作中心核实，确认未发布后再授权重试。");
+    if (current.status === "published" && current.projectId === input.projectId && current.contentHash === contentHash) throw new Error("这篇作品已记录为发布成功。");
+    const imagePaths = await projectImages(input.projectId);
+    runtime.preparedPage = undefined;
+    const page = await ensureBrowser();
+    await page.goto(creatorUrl.href, { waitUntil: "domcontentloaded" });
+    await page.bringToFront();
+    const imageInput = page.locator('input.upload-input, input[type="file"][accept*="image"]').first();
+    const uploadReady = await imageInput.waitFor({ state: "attached", timeout: 12000 }).then(() => true, () => false);
+    if (!uploadReady && /login|signin|passport/i.test(page.url())) {
+      await saveState({ status: "login_required", projectId: input.projectId, contentHash, updatedAt: new Date().toISOString(), message: "请在打开的浏览器中登录，再点一次“准备发布”。" });
+      return getXhsPublishState();
+    }
+    if (!uploadReady || !isCreatorEditor(page)) throw new Error("未找到创作中心的图文上传入口，请检查浏览器中的登录和页面状态。");
+    await imageInput.setInputFiles(imagePaths, { timeout: 10000 });
+    const titleField = page.locator('input[placeholder*="标题"], textarea[placeholder*="标题"]').first();
+    const bodyField = page.locator('.tiptap[contenteditable="true"], .ProseMirror[contenteditable="true"], textarea[placeholder*="正文"]').first();
+    await titleField.fill(input.title.trim(), { timeout: 20000 });
+    await bodyField.fill(buildXhsPublishBody(input.caption, input.hashtags), { timeout: 10000 });
+    await saveState({ status: "draft_ready", projectId: input.projectId, contentHash, updatedAt: new Date().toISOString(), message: "图片和文案已填入小红书创作中心，请核对浏览器里的最终效果。" });
+    if (!isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
+    runtime.preparedPage = page;
+    return getXhsPublishState();
+  } finally { runtime.busy = false; }
+}
+export async function submitXhsPublish(input: { projectId: string; contentHash: string; confirmed: boolean; verifiedNotPublished?: boolean }) {
+  if (env.APP_RUNTIME !== "desktop") throw new Error("小红书发布仅在本机桌面版可用。");
+  if (runtime.busy) throw new Error("发布流程正在运行，请稍候。");
+  runtime.busy = true;
+  try {
+    const current = await loadState();
+    if (current.status === "uncertain") {
+      if (current.projectId !== input.projectId || current.contentHash !== input.contentHash || !input.verifiedNotPublished) throw new Error("上次提交结果还不确定。先核实这篇作品没有发布，再勾选授权重试。");
+      await saveState({ status: "idle", updatedAt: new Date().toISOString() });
+      return getXhsPublishState();
+    }
+    if (!input.confirmed) throw new Error("请先确认已在浏览器中核对标题、正文和配图。");
+    if (current.status !== "draft_ready" || current.projectId !== input.projectId || current.contentHash !== input.contentHash) throw new Error("当前浏览器草稿与页面文案不一致。请重新准备发布。");
+    const page = runtime.preparedPage;
+    if (!page || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
+    let clicked = false;
+    await saveState({ ...current, status: "submitting", updatedAt: new Date().toISOString(), message: "正在提交。请勿重复点击。" });
+    try {
+      const candidates = page.getByRole("button", { name: /^(发布|发布笔记|立即发布)$/ });
+      const visible: Locator[] = [];
+      for (let index = 0; index < await candidates.count(); index++) {
+        const candidate = candidates.nth(index);
+        if (await candidate.isVisible().catch(() => false) && await candidate.isEnabled().catch(() => false)) visible.push(candidate);
+      }
+      if (visible.length !== 1) throw new Error("发布按钮无法唯一识别，未提交。请检查创作中心页面是否有变化。");
+      if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
+      clicked = true;
+      await visible[0].click({ timeout: 10000 });
+      const success = await page.getByText(/发布成功|笔记已发布/).first().waitFor({ state: "visible", timeout: 15000 }).then(() => true).catch(() => false);
+      if (!success) {
+        await saveState({ ...current, status: "uncertain", updatedAt: new Date().toISOString(), message: "页面未能确认提交结果。请先去账号主页核实，系统不会自动重发。" });
+        return getXhsPublishState();
+      }
+      await saveState({ ...current, status: "published", updatedAt: new Date().toISOString(), message: "小红书页面已显示发布成功。" });
+      return getXhsPublishState();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "提交失败。";
+      const status = xhsPublishFailureStatus(clicked);
+      const outcome = { ...current, status, updatedAt: new Date().toISOString(), message: clicked ? "已点击发布，但页面没有明确结果。请先核实账号内容，不能直接重发。" : message };
+      if (clicked) runtime.state = outcome;
+      await saveState(outcome);
+      if (clicked) return getXhsPublishState();
+      throw error;
+    }
+  } finally { runtime.busy = false; }
+}

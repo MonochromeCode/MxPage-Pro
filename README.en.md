@@ -31,9 +31,9 @@ New V5.4 tasks use an image model to generate text and visuals together, without
 
 ## Create a Xiaohongshu post
 
-Open **Xiaohongshu** and enter a brief. Up to four reference images are optional. You can specify card count, style, audience, tone, language, content goal and account voice. You can also select facts from completed product projects whose information has been confirmed. Their sources are retained, and you can review them before using them in the new post.
+Open **Xiaohongshu** and enter a brief. Up to four reference images are optional. You can specify card count, style, audience, tone, language, content goal and account voice. You can also select facts from completed product projects whose information has been confirmed. Their sources are retained, and you can review them before using them in the new post. After generation, edit the title, caption and hashtags. The desktop app can fill them and the generated images into the creator center in a separate local browser. Review the browser page before confirming publication. Login stays in that browser profile on this device; uncertain submissions require checking the account before any retry.
 
-After generation, copy the title, caption and hashtags, review each card and download the image set. Local checks flag claims without sources and copy that does not match its source. Similarity hints compare up to 100 recent posts and show at most three matches. The result page also identifies AI-generated artwork and reminds you to apply the platform AI-content label when publishing. These are editorial hints, not platform moderation or originality decisions. You download and publish the result yourself; the app does not post to your account.
+You can also copy the title, caption and hashtags and download the image set for manual publishing. Local checks flag claims without sources and copy that does not match its source. Similarity hints compare up to 100 recent posts and show at most three matches. The result page identifies AI-generated artwork and reminds you to apply the platform AI-content label when publishing.
 
 [Xiaohongshu guide](docs/xiaohongshu-one-click.md)
 

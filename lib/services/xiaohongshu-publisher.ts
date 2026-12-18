@@ -1,12 +1,13 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Page } from "playwright-core";
 
 import { prisma } from "@/lib/db/prisma";
 import { visibleProjectsWhere } from "@/lib/services/project-visibility";
 import { env } from "@/lib/utils/env";
 import { canUseXhsPublisher } from "@/lib/services/xhs-publisher-access";
+import { findXhsPublishButton } from "@/lib/services/xhs-publish-button";
 import { buildXhsPublishBody, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 
 const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
@@ -150,19 +151,14 @@ export async function submitXhsPublish(input: { projectId: string; contentHash: 
     if (current.status !== "draft_ready" || current.projectId !== input.projectId || current.contentHash !== input.contentHash) throw new Error("当前浏览器草稿与页面文案不一致。请重新准备发布。");
     const page = runtime.preparedPage;
     if (!page || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
+    const publishButton = await findXhsPublishButton(page);
+    if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
     let clicked = false;
     await saveState({ ...current, status: "submitting", updatedAt: new Date().toISOString(), message: "正在提交。请勿重复点击。" });
     try {
-      const candidates = page.getByRole("button", { name: /^(发布|发布笔记|立即发布)$/ });
-      const visible: Locator[] = [];
-      for (let index = 0; index < await candidates.count(); index++) {
-        const candidate = candidates.nth(index);
-        if (await candidate.isVisible().catch(() => false) && await candidate.isEnabled().catch(() => false)) visible.push(candidate);
-      }
-      if (visible.length !== 1) throw new Error("发布按钮无法唯一识别，未提交。请检查创作中心页面是否有变化。");
       if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
       clicked = true;
-      await visible[0].click({ timeout: 10000 });
+      await publishButton.click({ timeout: 10000 });
       const success = await page.getByText(/发布成功|笔记已发布/).first().waitFor({ state: "visible", timeout: 15000 }).then(() => true).catch(() => false);
       if (!success) {
         await saveState({ ...current, status: "uncertain", updatedAt: new Date().toISOString(), message: "页面未能确认提交结果。请先去账号主页核实，系统不会自动重发。" });

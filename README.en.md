@@ -31,13 +31,13 @@ New V5.4 tasks use an image model to generate text and visuals together, without
 
 ## Create a Xiaohongshu post
 
-Open **Xiaohongshu** and enter a brief. Up to four reference images are optional. You can specify card count, style, audience, tone, language, content goal and account voice. You can also select facts from completed product projects whose information has been confirmed. Their sources are retained, and you can review them before using them in the new post. After generation, edit the title, caption and hashtags. The desktop app and the opt-in local web app can fill them and the generated images into the creator center in a separate local browser. Review the browser page before confirming publication. Login stays in that browser profile on this device; uncertain submissions require checking the account before any retry.
+The **Xiaohongshu** new-post page suggests an editable topic. Pick another topic or open your last project from the same page. Verified source notes start empty, and you can add facts from completed product projects while retaining their sources. Add up to four reference images and specify card count, style, audience, tone or language. Generation starts when you click the generate button.
 
-You can also copy the title, caption and hashtags and download the image set for manual publishing. Local checks flag claims without sources and copy that does not match its source. Similarity hints compare up to 100 recent posts and show at most three matches. The result page identifies AI-generated artwork and reminds you to apply the platform AI-content label when publishing.
+The result page offers copy and image downloads, flags missing or mismatched sources, and shows up to three similar matches from the last 100 posts. It also reminds you to label AI-generated artwork when publishing.
+
+The desktop app includes a publishing dialog. For the local web app, add `XHS_LOCAL_WEB_PUBLISH=1` to `.env`, restart, and open `http://127.0.0.1:3000`. Edit the title, caption and topics in the dialog, then fill the draft and images into the creator center in a separate browser profile. Sign in there on first use. The app selects exact topic matches and pauses if it cannot verify one. Review the draft before confirming publication. If the outcome is unclear, check your account before retrying.
 
 [Xiaohongshu guide](docs/xiaohongshu-one-click.md)
-
-The new-post page suggests an editable topic. Use the change-topic button to get another suggestion.
 
 ## Translate existing product images
 

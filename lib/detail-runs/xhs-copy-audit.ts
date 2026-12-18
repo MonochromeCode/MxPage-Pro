@@ -1,5 +1,7 @@
+import { inspectNaturalWriting } from "@/lib/ai/prompts/natural-writing";
+
 export type XhsCopyAuditIssue = {
-  kind: "experience" | "claim" | "metric" | "engagement" | "structure" | "source";
+  kind: "experience" | "claim" | "metric" | "engagement" | "structure" | "source" | "style";
   severity: "warning";
   message: string;
   evidence: string;
@@ -24,6 +26,7 @@ export function auditXhsPost(post: SocialPostLike): XhsCopyAuditIssue[] {
   const hashtags = Array.isArray(post.hashtags) ? post.hashtags.map(tag => tag.trim()).filter(Boolean) : [];
   const text = title + "\n" + caption;
   const issues: XhsCopyAuditIssue[] = [];
+  for (const hint of inspectNaturalWriting(text)) issues.push(issue("style", hint.message, hint.evidence));
   if (!title) issues.push(issue("structure", "标题为空，发布前请补充明确的选题。", "标题"));
   if (Array.from(title).length > 30) issues.push(issue("structure", "标题较长，建议在手机列表中确认是否仍能快速读懂。", title));
   if (!caption) issues.push(issue("structure", "正文为空，发布前请补充背景、适用条件或依据。", "正文"));

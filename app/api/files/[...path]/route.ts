@@ -1,5 +1,6 @@
 import { readStorageFile } from "@/lib/storage/asset-manager";
 import { handleRouteError } from "@/lib/utils/route";
+import { StorageFileNotFound } from "@/lib/storage/storage-file";
 
 function getContentType(pathname: string) {
   const normalized = pathname.toLowerCase();
@@ -25,9 +26,12 @@ export async function GET(
     return new Response(buffer, {
       headers: {
         "Content-Type": String(contentType),
+        "X-Content-Type-Options": "nosniff",
+        ...(contentType.startsWith("image/svg+xml") ? { "Content-Security-Policy": "sandbox" } : {}),
       },
     });
   } catch (error) {
+    if (error instanceof StorageFileNotFound) return new Response(null, { status: 404 });
     return handleRouteError(error);
   }
 }

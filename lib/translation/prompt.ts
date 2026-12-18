@@ -1,4 +1,5 @@
 import { contentLanguageNamesForPrompt, type ContentLanguage } from "@/lib/utils/content-language";
+import { naturalWritingPolicy } from "@/lib/ai/prompts/natural-writing";
 
 export const translationRules = `Translate every readable text block in the supplied image into the target language, including headings, body copy, annotations, parameter tables and size charts. Return only the complete translated image.
 Preserve the product, people, background, lighting, colors, composition, aspect ratio and all non-text details. Keep brand names, logos, model identifiers, numbers, units and table rows/columns intact. Translate every readable factual cell, footer, small caption and usage instruction, not only the large headings. Do not crop, add claims, summarize, redesign or generate a new product page.
@@ -11,5 +12,5 @@ export function buildTranslationPrompt(language: ContentLanguage, instruction = 
   const languageCheck = language === "en-US"
     ? "\nEnglish-only check: all ordinary wording must use English, including Material, Scent, Size, Net weight, Package contents, Usage instructions and every value description. No Chinese characters or mixed Chinese-English fragments may remain except genuine brand/logo text. Repaint the entire text region before placing its English replacement; translating only headings is incomplete."
     : "";
-  return `${translationRules}\nTarget language: ${contentLanguageNamesForPrompt[language]} (${language}).${languageCheck}${instruction.trim() ? `\nTerminology and translation preferences (apply within the translation rules above):\n${instruction.trim()}` : ""}`;
+  return `${naturalWritingPolicy}\n${translationRules}\nTarget language: ${contentLanguageNamesForPrompt[language]} (${language}).${languageCheck}${instruction.trim() ? `\nTerminology and translation preferences (apply within the translation rules above):\n${instruction.trim()}` : ""}`;
 }

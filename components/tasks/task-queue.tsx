@@ -124,11 +124,11 @@ export function TaskQueue() {
   return <aside ref={dock} aria-label="全局任务队列" className="fixed bottom-5 right-4 z-40 flex flex-col items-end sm:right-6">
     {expanded && <section id="global-task-queue-items" aria-label="任务列表" className="mb-3 w-[calc(100vw-2rem)] max-w-sm overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl">
       <div className="flex items-center justify-between gap-3 p-4"><div><h2 className="text-sm font-semibold">任务队列</h2><p className="mt-1 text-xs text-muted-foreground">{runningIds.length ? `${runningIds.length} 项处理中${attention ? ` · ${attention} 项需查看` : ""}` : attention ? `${attention} 项需查看` : total ? "正在读取进度…" : "暂无任务"}</p></div><button type="button" aria-label="收起任务队列" onClick={() => { setExpanded(false); trigger.current?.focus(); }} className="rounded-lg p-2 text-muted-foreground hover:bg-accent"><ChevronDown size={18} /></button></div>
-      <Link href="/tasks" onClick={() => setExpanded(false)} className="block border-t px-4 py-3 text-xs underline underline-offset-4">查看全部类型的任务耗时记录</Link>
+      <Link href="/tasks" onClick={() => setExpanded(false)} className="block border-t px-4 py-3 text-xs underline underline-offset-4">打开任务中心</Link>
       <div className="max-h-[min(55vh,560px)] overflow-y-auto overscroll-contain">
         {error && <p role="status" className="px-4 pb-3 text-xs text-amber-600 dark:text-amber-400">{error}</p>}
         {!total && <p className="border-t p-6 text-center text-sm text-muted-foreground">暂无进行中或需处理的任务。已完成作品可在“我的作品”中查看。</p>}
-        {rows.map(row => row.content)}
+        {[true, false].map(active => rows.some(row => row.active === active) && <section key={String(active)} aria-label={active ? "正在执行" : "等你处理"}><h3 className="border-t bg-muted/40 px-4 py-2 text-xs font-medium">{active ? "正在执行" : "等你处理"}</h3>{rows.filter(row => row.active === active).map(row => row.content)}</section>)}
         {!!total && <p className="border-t p-4 text-[11px] leading-5 text-muted-foreground">成功任务自动从队列隐藏；失败或待处理任务可在此查看。已完成作品请前往“我的作品”。</p>}
       </div>
     </section>}

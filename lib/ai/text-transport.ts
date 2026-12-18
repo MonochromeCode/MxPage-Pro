@@ -5,6 +5,7 @@ import { logApiUsage } from "@/lib/monitor/api-usage";
 import type { AiMonitorContext } from "./provider-client";
 import { normalizeOpenAiBaseUrl, resolvedTextSettings, textEndpoint, type TextSettings } from "./text-protocol";
 import { nativeCompletion, nativeHeaders, nativeRequest, textHeaders } from "./native-text";
+import { withNaturalWritingPolicy } from "./prompts/natural-writing";
 export type TextCall = TextSettings & {
   apiKey: string; baseUrl: string; model: string; system: string; input: string;
   images?: string[]; schema?: z.ZodType; normalizeResponse?: (raw:unknown)=>unknown; timeoutMs: number; timeoutError?: () => Error; requestId?: string;
@@ -13,7 +14,7 @@ export type TextCall = TextSettings & {
 export function buildTextRequest(input: TextCall) {
   const settings = resolvedTextSettings(input, input.model);
   const format = input.schema && settings.structuredOutputMode === "json_schema" ? zodResponseFormat(input.schema, "mxpage_workflow_result") : undefined;
-  let system = input.system;
+  let system = input.monitor?.operation === "provider_connection_probe" ? input.system : withNaturalWritingPolicy(input.system);
   if (input.schema && !format) system += `\nReturn only JSON matching this JSON Schema: ${JSON.stringify(z.toJSONSchema(input.schema, { unrepresentable: "any" }))}`;
   if (["anthropic_messages", "gemini_native"].includes(settings.textProtocol)) return nativeRequest(settings.textProtocol, {
     model: input.model, maxOutputTokens: input.maxOutputTokens,

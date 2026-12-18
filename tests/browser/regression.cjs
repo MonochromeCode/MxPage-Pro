@@ -15,6 +15,7 @@ const checkSupplementalInput = require('./supplemental-input.cjs');
 const checkAsyncImage = require('./async-image.cjs');
 const checkOutputCounts = require('./output-counts.cjs');
 const checkPromptReview = require('./prompt-review.cjs');
+const optimizationOnly = process.argv.includes('--optimization-only') ? require('./optimization.cjs') : null;
 const promptFlow = process.argv.includes('--prompt-review-flow') ? require('./prompt-review-flow.cjs') : null;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label) { for (let i = 0; i < 300; i++) { if (await check()) return; await sleep(200); } throw new Error(`Timeout: ${label}`); }
@@ -50,12 +51,13 @@ async function until(check, label) { for (let i = 0; i < 300; i++) { if (await c
   await db.providerConfig.create({ data: { name: 'Isolated mock', baseUrl: providerUrl, apiKeyEncrypted: 'unused', isActive: true, models: { create: promptFlow ? promptFlow.models : { modelId: 'gpt-image-2.5-flare', label: 'Mock', capabilities: { image_edit: true, real_image_edit: true }, roles: {}, isDefaultImageEdit: true } } } });
   const log = fs.openSync('test-output/browser-regression/server.log', 'w');
   // Unique dist/config/database and an ephemeral port; never reuse the user's running service.
-  const server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', log, log], env: { ...process.env, DATABASE_URL: databaseUrl, STORAGE_ROOT: path.join(directory, 'storage'), NEXT_DIST_DIR: dist, MXPAGE_TEST_TSCONFIG: tsconfigFile, LOCK_BASE_URL: providerUrl, FORCED_API_BASE: providerUrl, FORCED_API_BASE_URL: providerUrl, NEXT_TELEMETRY_DISABLED: '1' } });
+  const server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', log, log], env: { ...process.env, DATABASE_URL: databaseUrl, STORAGE_ROOT: path.join(directory, 'storage'), NEXT_DIST_DIR: dist, MXPAGE_TEST_TSCONFIG: tsconfigFile, LOCK_BASE_URL: providerUrl, FORCED_API_BASE: providerUrl, FORCED_API_BASE_URL: providerUrl, NEXT_TELEMETRY_DISABLED: '1', ...(optimizationOnly ? { MXPAGE_LOOPBACK_RUNTIME: '1', XHS_LOCAL_WEB_PUBLISH: '1' } : {}) } });
   let browser;
   const reports = [];
   try {
     await until(async () => { try { return (await fetch(`${baseUrl}/translate`)).ok; } catch { return false; } }, 'isolated server');
     browser = await chromium.launch({ ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' }), headless: true, args: ['--no-proxy-server'] });
+    if (optimizationOnly) { await optimizationOnly(browser, baseUrl, db); assert.deepEqual(forbidden, []); assert.deepEqual(calls, []); return; }
     if (promptFlow) {
       await promptFlow.check(browser, baseUrl, db, { providerUrl, pending, calls, png });
       assert.deepEqual(forbidden, []);

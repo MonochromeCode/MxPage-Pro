@@ -28,26 +28,46 @@ function currentTiming(task: GenerationTask | null, finish = false) {
   return touchTiming(readTaskTiming(asRecord(task?.outputPayload).taskTiming) ?? startTiming(undefined, task?.startedAt?.getTime() ?? Date.now()), finish);
 }
 
-export async function createTask(input: {
+type TaskInput = {
   projectId: string;
   sectionId?: string | null;
   taskType: MxTaskType;
   inputPayload?: unknown;
   outputPayload?: unknown;
   status?: TaskStatus;
-}) {
+};
+
+function taskData(input: TaskInput) {
   const status = input.status ?? "RUNNING";
+  return {
+    projectId: input.projectId,
+    sectionId: input.sectionId ?? null,
+    taskType: input.taskType,
+    status,
+    startedAt: status === "RUNNING" ? new Date() : null,
+    inputPayload: toJsonValue(input.inputPayload),
+    outputPayload: toJsonValue({ ...asRecord(input.outputPayload), ...(status === "RUNNING" ? { taskTiming: startTiming() } : {}) }),
+  };
+}
+
+export async function createTask(input: TaskInput) {
   if (input.taskType !== "EXPORT") await assertNoDetailRun(input.projectId);
-  return prisma.generationTask.create({
-    data: {
-      projectId: input.projectId,
-      sectionId: input.sectionId ?? null,
-      taskType: input.taskType,
-      status,
-      startedAt: status === "RUNNING" ? new Date() : null,
-      inputPayload: toJsonValue(input.inputPayload),
-      outputPayload: toJsonValue({ ...asRecord(input.outputPayload), ...(status === "RUNNING" ? { taskTiming: startTiming() } : {}) }),
-    },
+  return prisma.generationTask.create({ data: taskData(input) });
+}
+
+export async function claimSingleImageTask(input: Omit<TaskInput, "status"> & { sectionId: string; taskType: "GENERATE" | "REGENERATE" }) {
+  await assertNoDetailRun(input.projectId);
+  return prisma.$transaction(async tx => {
+    // Acquire SQLite's writer lock before observing active work, so two requests
+    // cannot both see an empty slot. No model or file I/O takes place in this transaction.
+    await tx.$executeRaw`UPDATE "GenerationTask" SET "id" = "id" WHERE 0`;
+    const active = await tx.generationTask.findFirst({
+      where: { projectId: input.projectId, sectionId: input.sectionId, taskType: { in: ["GENERATE", "REGENERATE"] },
+        status: "RUNNING", startedAt: { gte: new Date(Date.now() - 20 * 60_000) } },
+      select: { id: true },
+    });
+    if (active) throw Object.assign(new Error("这张图片已有任务在运行，请等待完成后再试。"), { code: "IMAGE_TASK_IN_PROGRESS" });
+    return tx.generationTask.create({ data: taskData(input) });
   });
 }
 

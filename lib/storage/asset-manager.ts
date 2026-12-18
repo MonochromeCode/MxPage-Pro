@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db/prisma";
 import { env } from "@/lib/utils/env";
 import { extFromMime, relativeStorageUrl, sanitizeFileName } from "@/lib/utils/files";
 import { downloadGeneratedImage } from "./image-download";
+import { readAllowedStorageFile } from "./storage-file";
 
 function rootDir() {
   return path.resolve(process.cwd(), env.STORAGE_ROOT);
@@ -152,5 +153,5 @@ export function assetPublicUrl(asset: Pick<ProductAsset, "filePath"> | null | un
 }
 
 export async function readStorageFile(relativePath: string) {
-  return fs.readFile(path.join(rootDir(), relativePath));
+  return readAllowedStorageFile(rootDir(), relativePath);
 }

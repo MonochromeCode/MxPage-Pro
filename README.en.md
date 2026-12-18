@@ -1,5 +1,11 @@
 # MxPage-Pro · AI e-commerce image workspace
 
+New product copy, Xiaohongshu posts, planning explanations and translations share a natural-writing policy: remove filler and repetition, preserve the brand or account voice, and never invent experience or sources. Local editorial hints appear in Xiaohongshu checks and detail-page prompt previews without rewriting or blocking approval. Facts, qualifiers, source evidence and approved wording take priority. See [research and implementation](docs/natural-writing-research-2026-12-18.md).
+
+The Xiaohongshu publish dialog checks the title, body and tags as you edit. It saves the copy per project in the current browser and offers a reset to the generated draft. Reloading requires preparing the creator draft and confirming again.
+
+The task center keeps all action-needed jobs regardless of age. Finished history supports name search, type filters and pagination. Per-image history shows when the current image was saved, whether task records contain a receipt, and what recovery options are available. It lists matching calls from the latest 5,000 usage logs separately, including response status, duration and provider or estimated USD cost. Failed calls can incur charges; viewing history never starts generation or authorizes retries.
+
 Create e-commerce hero images and detail pages from product photos, translate existing product images, or make Xiaohongshu (RED) posts. Projects and tasks are stored locally; AI processing uses the model service you configure.
 
 [Source setup](#run-and-configure) · [Examples](#examples) · [Walkthrough](docs/screenshots/v0.4.1/walkthrough.mp4) · [简体中文](README.md)
@@ -84,6 +90,7 @@ For source installs, the default database is prisma/dev.db and assets are stored
 - API keys are kept in the current browser configuration and supplied to the local service with each request. Product images and text needed for model calls are sent to the provider you choose. Local hosting does not mean offline inference.
 - Tasks save progress. Resume reuses saved results and continues unfinished work. A request with an uncertain outcome may already have been billed, so the app will not resend it automatically; you choose whether to retry. [Task queue](docs/global-task-queue.md) · [V4 recovery rules](docs/workflow-v4-reliability.md)
 - The V4 queue distinguishes recovering an existing image, authorizing a retry, and regenerating one missing image. Saving a replacement updates the overall progress.
+- A page image accepts only one generation or redraw task at a time. Xiaohongshu submission rechecks the creator draft's title, body, topics, and image order; changes require preparing the draft again.
 - Deleted projects go to the recycle bin. Backup recovery adds missing project data; it does not replace the database or import browser model keys and settings. [Data management](docs/data-management.md)
 
 ## Examples

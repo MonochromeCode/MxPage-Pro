@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
@@ -10,10 +11,12 @@ import { canUseXhsPublisher } from "@/lib/services/xhs-publisher-access";
 import { findXhsPublishButton } from "@/lib/services/xhs-publish-button";
 import { normalizeXhsTopics, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 import { assertXhsTopicsPresent, fillXhsTopics } from "@/lib/services/xhs-publish-topics";
+import { assertXhsDraftMatches, normalizeDraftText, readXhsDraft, readXhsDraftBody, readXhsImagePreviews, waitForXhsDraftImages, type XhsDraftSnapshot } from "@/lib/services/xhs-publish-draft";
 
 const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
 type StoredState = { status: XhsPublishStatus; projectId?: string; contentHash?: string; updatedAt: string; message?: string };
-type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; topicReview?: { editor: Locator; topics: string[] }; state?: StoredState; busy: boolean };
+type DraftReview = { title: Locator; editor: Locator; topics: string[]; snapshot: XhsDraftSnapshot; imageDigest: string };
+type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; draftReview?: DraftReview; state?: StoredState; busy: boolean };
 const runtime: Runtime = (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher ?? { busy: false };
 (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher = runtime;
 
@@ -101,6 +104,11 @@ async function projectImages(projectId: string) {
     return filename;
   }));
 }
+async function imageDigest(files: string[]) {
+  const checksums: string[] = [];
+  for (const file of files) checksums.push(createHash("sha256").update(await fs.readFile(file)).digest("hex"));
+  return checksums.join(":");
+}
 export async function getXhsPublishState() {
   const state = await loadState();
   return { ...state, browserAttached: Boolean(runtime.preparedPage && !runtime.preparedPage.isClosed()) };
@@ -115,8 +123,9 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
     if (current.status === "uncertain" || current.status === "submitting") throw new Error("上次提交结果还不确定。请先到小红书创作中心核实，确认未发布后再授权重试。");
     if (current.status === "published" && current.projectId === input.projectId && current.contentHash === contentHash) throw new Error("这篇作品已记录为发布成功。");
     const imagePaths = await projectImages(input.projectId);
+    const preparedImageDigest = await imageDigest(imagePaths);
     runtime.preparedPage = undefined;
-    runtime.topicReview = undefined;
+    runtime.draftReview = undefined;
     const page = await ensureBrowser();
     await page.goto(creatorUrl.href, { waitUntil: "domcontentloaded" });
     await page.bringToFront();
@@ -127,18 +136,25 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
       return getXhsPublishState();
     }
     if (!uploadReady || !isCreatorEditor(page)) throw new Error("未找到创作中心的图文上传入口，请检查浏览器中的登录和页面状态。");
+    if ((await readXhsImagePreviews(page)).length) throw new Error("创作中心已存在配图，请先核对并清空旧草稿，或在创作中心手动发布。");
     await imageInput.setInputFiles(imagePaths, { timeout: 10000 });
     const titleField = page.locator('input[placeholder*="标题"], textarea[placeholder*="标题"]').first();
     const bodyField = page.locator('.tiptap[contenteditable="true"], .ProseMirror[contenteditable="true"], textarea[placeholder*="正文"]').first();
     await titleField.fill(input.title.trim(), { timeout: 20000 });
     await bodyField.fill(input.caption.trim(), { timeout: 10000 });
+    if (normalizeDraftText(await readXhsDraftBody(bodyField)) !== normalizeDraftText(input.caption)) throw new Error("创作中心未保留完整正文，请检查后重新准备发布。");
     const topics = normalizeXhsTopics(input.hashtags);
     await fillXhsTopics(page, bodyField, topics);
     await assertXhsTopicsPresent(bodyField, topics);
+    await waitForXhsDraftImages(page, imagePaths.length);
+    const snapshot = await readXhsDraft(page, titleField, bodyField);
+    if (snapshot.title !== normalizeDraftText(input.title) || snapshot.images.length !== imagePaths.length) {
+      throw new Error("创作中心未保留完整标题或配图，请检查后重新准备发布。");
+    }
     await saveState({ status: "draft_ready", projectId: input.projectId, contentHash, updatedAt: new Date().toISOString(), message: "图片和文案已填入小红书创作中心，请核对浏览器里的最终效果。" });
     if (!isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
     runtime.preparedPage = page;
-    runtime.topicReview = { editor: bodyField, topics };
+    runtime.draftReview = { title: titleField, editor: bodyField, topics, snapshot, imageDigest: preparedImageDigest };
     return getXhsPublishState();
   } finally { runtime.busy = false; }
 }
@@ -156,17 +172,25 @@ export async function submitXhsPublish(input: { projectId: string; contentHash: 
     if (!input.confirmed) throw new Error("请先确认已在浏览器中核对标题、正文和配图。");
     if (current.status !== "draft_ready" || current.projectId !== input.projectId || current.contentHash !== input.contentHash) throw new Error("当前浏览器草稿与页面文案不一致。请重新准备发布。");
     const page = runtime.preparedPage;
-    const topicReview = runtime.topicReview;
-    if (!page || !topicReview || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
+    const review = runtime.draftReview;
+    if (!page || !review || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
     const publishButton = await findXhsPublishButton(page);
-    await assertXhsTopicsPresent(topicReview.editor, topicReview.topics);
-    if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
+    try {
+      if (await imageDigest(await projectImages(input.projectId)) !== review.imageDigest) throw new Error("作品配图已更新，本次未发布。请重新准备发布。");
+      await assertXhsTopicsPresent(review.editor, review.topics);
+      assertXhsDraftMatches(review.snapshot, await readXhsDraft(page, review.title, review.editor));
+    } catch (error) {
+      runtime.preparedPage = undefined;
+      runtime.draftReview = undefined;
+      throw error;
+    }
     let clicked = false;
     await saveState({ ...current, status: "submitting", updatedAt: new Date().toISOString(), message: "正在提交。请勿重复点击。" });
     try {
       if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
+      assertXhsDraftMatches(review.snapshot, await readXhsDraft(page, review.title, review.editor));
       clicked = true;
-      await publishButton.click({ timeout: 10000 });
+      await publishButton.click({ timeout: 2000 });
       const success = await page.getByText(/发布成功|笔记已发布/).first().waitFor({ state: "visible", timeout: 15000 }).then(() => true).catch(() => false);
       if (!success) {
         await saveState({ ...current, status: "uncertain", updatedAt: new Date().toISOString(), message: "页面未能确认提交结果。请先去账号主页核实，系统不会自动重发。" });
@@ -178,6 +202,7 @@ export async function submitXhsPublish(input: { projectId: string; contentHash: 
       const message = error instanceof Error ? error.message : "提交失败。";
       const status = xhsPublishFailureStatus(clicked);
       const outcome = { ...current, status, updatedAt: new Date().toISOString(), message: clicked ? "已点击发布，但页面没有明确结果。请先核实账号内容，不能直接重发。" : message };
+      if (!clicked) { runtime.preparedPage = undefined; runtime.draftReview = undefined; }
       if (clicked) runtime.state = outcome;
       await saveState(outcome);
       if (clicked) return getXhsPublishState();

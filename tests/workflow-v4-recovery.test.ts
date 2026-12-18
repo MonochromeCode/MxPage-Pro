@@ -166,7 +166,8 @@ before(async () => {
         body.messages = [{ role: "system", content: body.instructions }, { role: "user", content: [{ type: "text", text: body.input[0].content[0].text }] }];
         body.response_format = { type: "json_schema", json_schema: body.text.format };
       }
-      if (body.messages?.[0]?.content === "Return strict JSON only.") {
+      // Route the mock by its output contract; shared editorial instructions may precede the task prompt.
+      if (body.response_format?.json_schema?.schema?.properties?.finalPrompt) {
         return completion({ finalPrompt: "Keep the layout and refine the illustration.", analysisSummary: "", negativePrompt: "", qualityChecklist: [] });
       }
       assert.ok(["gpt-6-luna", "text-B", "vision-B"].includes(body.model)); assert.equal(body.tools, undefined); assert.equal(body.response_format.type, "json_schema");
@@ -1411,6 +1412,25 @@ test("a missing V4 image saved outside the run clears the visible failure and pr
   assert.equal(cpOf(visible!).images[6].assetId, replacement.id);
   const stored = await db.detailRun.findUniqueOrThrow({ where: { id: fixture.runId } });
   assert.equal(cpOf(stored).requests?.[key]?.state, "uncertain");
+  assert.equal(calls.length, 0);
+});
+
+test("simultaneous generation and redraw can claim only one task for the same section", async () => {
+  const fixture = await seed({ status: "PARTIAL" });
+  const { claimSingleImageTask, completeTask } = await import("../lib/services/task-service");
+  const projectId = fixture.projectId;
+  const sectionId = fixture.checkpoint.images[0].sectionId;
+  const outcomes = await Promise.allSettled([
+    claimSingleImageTask({ projectId, sectionId, taskType: "GENERATE" }),
+    claimSingleImageTask({ projectId, sectionId, taskType: "REGENERATE" }),
+  ]);
+  const winner = outcomes.find(result => result.status === "fulfilled");
+  assert.equal(outcomes.filter(result => result.status === "fulfilled").length, 1);
+  const rejected = outcomes.find(result => result.status === "rejected");
+  assert.match(String(rejected?.reason), /已有任务/);
+  assert.equal(await db.generationTask.count({ where: { projectId, sectionId } }), 1);
+  await completeTask(winner!.value.id);
+  await claimSingleImageTask({ projectId, sectionId, taskType: "REGENERATE" });
   assert.equal(calls.length, 0);
 });
 

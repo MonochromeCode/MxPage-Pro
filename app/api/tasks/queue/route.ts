@@ -1,24 +1,14 @@
-import { prisma } from "@/lib/db/prisma";
-import { buildTaskQueue, taskShouldShow } from "@/lib/tasks/queue";
+﻿import { readFinishedQueue, readOpenQueue } from "@/lib/tasks/queue-data";
 import { handleRouteError, ok } from "@/lib/utils/route";
 
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   try {
-    const history = new URL(request.url).searchParams.get("history") === "1";
-    const since = new Date(Date.now() - 7 * 86_400_000);
-    const include = { project: { select: { name: true, platform: true } } };
-    const runInclude = { project: { select: { ...include.project.select,
-      sections: { select: { id: true, currentImageAssetId: true } },
-      detailRuns: { orderBy: { createdAt: "desc" as const }, take: 1, select: { id: true } },
-    } } };
-    const [activeTasks, recentTasks, activeRuns, recentRuns] = await Promise.all([
-      prisma.generationTask.findMany({ where: { status: { in: ["PENDING", "RUNNING"] } }, include, orderBy: { createdAt: "desc" } }),
-      prisma.generationTask.findMany({ where: { status: { notIn: ["PENDING", "RUNNING"] }, ...(!history ? { updatedAt: { gte: since } } : {}) }, include, orderBy: { createdAt: "desc" }, take: history ? 200 : 40 }),
-      prisma.detailRun.findMany({ where: { status: { in: ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL","WAITING_IDENTITY","WAITING_STRATEGY","WAITING_DESIGN"] } }, include: runInclude, orderBy: { createdAt: "desc" } }),
-      prisma.detailRun.findMany({ where: { status: { notIn: ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL","WAITING_IDENTITY","WAITING_STRATEGY","WAITING_DESIGN"] }, ...(!history ? { updatedAt: { gte: since } } : {}) }, include: runInclude, orderBy: { createdAt: "desc" }, take: history ? 200 : 40 }),
-    ]);
-    const items = buildTaskQueue([...activeTasks, ...recentTasks], [...activeRuns, ...recentRuns]);
-    return ok(history ? items.sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 200) : items.filter(taskShouldShow));
+    const query = new URL(request.url).searchParams;
+    const options = { headers: { "Cache-Control": "no-store" } };
+    if (query.get("group") === "history") return ok(await readFinishedQueue({
+      cursor: query.get("cursor"), kind: query.get("kind"), search: (query.get("search") ?? "").slice(0, 200),
+    }), options);
+    return ok(await readOpenQueue(), options);
   } catch (error) { return handleRouteError(error); }
 }

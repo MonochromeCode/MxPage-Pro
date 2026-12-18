@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import type { V5FlowCheckpoint } from "@/lib/detail-runs/v5/contracts";
 import type { PromptReview } from "@/lib/detail-runs/prompt-review";
-import { readEditableImageDirection, replaceImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
+import { imagePromptDisplayText, readEditableImageDirection, replaceImagePromptCopy } from "@/lib/detail-runs/v5/image-prompt-copy";
+import { inspectNaturalWriting } from "@/lib/ai/prompts/natural-writing";
 
 const copyLabels = { headline: "标题", body: "正文", label: "标注", specification: "参数", step: "步骤", footnote: "限定说明" };
 
@@ -92,6 +93,10 @@ export function PromptReviewPanel({ review, busy, onSubmit, localText = false, s
       </nav>}
       {pages.map((page, index) => {
         const direction = editableDirections[index];
+        // Inspect explicit visible copy only, never the examples in model instructions.
+        const exactCopy = page.prompt.lastIndexOf("\nExact copy:\n");
+        const copy = direction?.copyBlocks?.map(block => block.text) ?? (exactCopy >= 0 ? [page.prompt.slice(exactCopy + "\nExact copy:\n".length)] : imagePromptDisplayText(page.prompt));
+        const writingIssues = inspectNaturalWriting(copy.join("\n"));
         const advancedField = <label className="block space-y-2 text-sm">
           <span>第 {index + 1} 页完整提示词</span>
           <Textarea value={page.prompt} rows={8} maxLength={30000} disabled={busy} onChange={event => updatePrompt(page.sectionId, event.target.value)} className="min-h-48 leading-6"/>
@@ -108,6 +113,7 @@ export function PromptReviewPanel({ review, busy, onSubmit, localText = false, s
               }}/>
             </label>)}
           </fieldset>}
+          {!!writingIssues.length && <div role="status" className="space-y-1 text-xs text-amber-700 dark:text-amber-300"><p>文案表达建议（不会自动修改，也不影响确认）：</p>{writingIssues.map(hint => <p key={hint.kind}>“{hint.evidence}”：{hint.message}</p>)}</div>}
           {stylePreview ? <details open={direction ? undefined : true}>
             <summary className="cursor-pointer text-sm">高级 · 完整提示词</summary>
             <div className="mt-3">{advancedField}</div>

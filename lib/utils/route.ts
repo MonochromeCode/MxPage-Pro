@@ -78,7 +78,7 @@ export function handleRouteError(error: unknown) {
     const code = (error as { code?: string }).code;
     if (code === "PROVIDER_COMPATIBILITY_TIMEOUT") return fail(code, error.message, null, 504);
     if (code === "PAGE_CONTENT_INCOMPLETE") return fail(code, error.message, { source: "local", imageRequestSent: false }, 400);
-    if (code === "PROMPT_REVIEW_CONFLICT") return fail(code, error.message, null, 409);
+    if (code === "PROMPT_REVIEW_CONFLICT" || code === "IMAGE_TASK_IN_PROGRESS" || code === "XHS_DRAFT_CHANGED") return fail(code, error.message, null, 409);
     if (code === "PROVIDER_CREDENTIALS_MISSING") {
       const { providerId, providerHost } = error as Error & { providerId?: string; providerHost?: string };
       return fail(code, providerHost ? `当前浏览器缺少 ${providerHost} 的 API Key。` : "当前浏览器未提供此服务的 API Key。",

@@ -326,6 +326,22 @@ test("both protocols and all output modes preserve model, images, validation and
     }
   }
 });
+
+test("all four text protocols apply natural writing without changing data or dispatching extra calls", () => {
+  const before = calls.length;
+  const input = '{"evidence":"约 300 ml","model":"X-100"}';
+  for (const textProtocol of ["chat_completions", "responses", "anthropic_messages", "gemini_native"] as const) {
+    const request = transport.buildTextRequest({ ...credentials, model: "text-B", system: "Extract evidence exactly.", input, textProtocol, schema: z.object({ evidence: z.string() }), timeoutMs: 1000 }) as any;
+    const system = textProtocol === "responses" ? request.instructions : textProtocol === "anthropic_messages" ? request.system : textProtocol === "gemini_native" ? request.systemInstruction.parts[0].text : request.messages[0].content;
+    assert.ok(system.includes("MXPAGE_NATURAL_WRITING_V1"));
+    assert.ok(system.endsWith("Extract evidence exactly."));
+    const user = textProtocol === "responses" ? request.input[0].content[0].text : textProtocol === "gemini_native" ? request.contents[0].parts[0].text : request.messages[textProtocol === "anthropic_messages" ? 0 : 1].content[0].text;
+    assert.equal(user, input);
+  }
+  const probe = transport.buildTextRequest({ ...credentials, model: "text-B", system: "Connection probe", input: "JSON", timeoutMs: 1000, monitor: { operation: "provider_connection_probe" } }) as any;
+  assert.equal(probe.messages[0].content, "Connection probe");
+  assert.equal(calls.length, before);
+});
 test("HTTP failures, invalid JSON, incomplete streams and empty output never retry", async () => {
   for (const response of [new Response("denied", { status: 401 }), new Response("missing", { status: 404 }), new Response("schema rejected", { status: 400 }), new Response("busy", { status: 503 }), new Response("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n"), Response.json({ status: "incomplete", output: [] }), Response.json({ status: "completed", output: [] }), Response.json({ status: "completed", output_text: "not json" })]) {
     respond = () => response; const count = calls.length;

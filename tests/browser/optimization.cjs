@@ -1,0 +1,75 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function optimization(browser, baseUrl, db) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const ok = (route, data) => route.fulfill({ json: { success: true, data } });
+  let prepared = { status: 'idle' }, posts = 0;
+  await page.route('**/api/projects/browser-copy-*', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1);
+    return ok(route, { id, sections: [{ id: 'image', title: '封面', imageUrl: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E' }], modelSnapshot: {
+      socialPost: { title: `初稿 ${id}`, caption: '适合放在书桌旁', hashtags: ['收纳'] },
+    } });
+  });
+  await page.route('**/api/projects/browser-copy-*/detail-runs', route => ok(route, { id: 'completed', status: 'COMPLETED', checkpoint: { images: [] } }));
+  await page.route('**/api/xiaohongshu/publisher', route => {
+    if (route.request().method() === 'GET') return ok(route, prepared);
+    const data = route.request().postDataJSON();
+    assert.equal(data.action, 'prepare', 'test must never submit a note');
+    assert.equal(data.title, '亲测最好');
+    posts++;
+    prepared = { status: 'draft_ready', projectId: data.projectId, browserAttached: true, contentHash: 'mock-content-hash' };
+    return ok(route, prepared);
+  });
+  const open = async id => {
+    await page.goto(`${baseUrl}/xiaohongshu?project=${id}`);
+    await page.getByRole('button', { name: '发布到小红书', exact: true }).click();
+    return page.getByRole('dialog');
+  };
+  const title = () => page.getByRole('textbox', { name: '小红书发布标题' });
+  let dialog = await open('browser-copy-one');
+  await title().fill('亲测最好');
+  await dialog.getByText(/疑似亲身体验/).waitFor();
+  await dialog.getByRole('button', { name: '打开创作中心并填入内容' }).click();
+  await dialog.getByRole('checkbox', { name: /我已检查/ }).check();
+  assert.equal(await dialog.getByRole('button', { name: '确认发布' }).isEnabled(), true);
+  dialog = await open('browser-copy-one');
+  assert.equal(await title().inputValue(), '亲测最好');
+  await dialog.getByRole('button', { name: '打开创作中心并填入内容' }).click();
+  await dialog.getByRole('checkbox', { name: /我已检查/ }).check();
+  await title().fill('书桌边的收纳盒');
+  await dialog.getByRole('button', { name: '打开创作中心并填入内容' }).waitFor();
+  assert.equal(await dialog.getByText(/疑似亲身体验/).count(), 0);
+  dialog = await open('browser-copy-one');
+  assert.equal(await title().inputValue(), '书桌边的收纳盒');
+  await dialog.getByRole('button', { name: '打开创作中心并填入内容' }).waitFor();
+  dialog = await open('browser-copy-two');
+  assert.equal(await title().inputValue(), '初稿 browser-copy-two');
+  dialog = await open('browser-copy-one');
+  await dialog.getByRole('button', { name: '恢复生成初稿' }).click();
+  assert.equal(await title().inputValue(), '初稿 browser-copy-one');
+  assert.equal(posts, 2);
+
+  const project = await db.project.create({ data: { name: '任务回归样例', platform: 'general_ecommerce', style: 'test', sections: {
+    create: { sectionKey: 'hero', type: 'HERO', title: '封面记录', goal: '', copy: '', visualPrompt: '', order: 0 },
+  } }, include: { sections: true } });
+  const sectionId = project.sections[0].id;
+  await db.generationTask.create({ data: { projectId: project.id, sectionId, taskType: 'GENERATE', status: 'FAILED',
+    createdAt: new Date('2025-01-01'), updatedAt: new Date('2025-01-01'), outputPayload: { imageOutcome: 'uncertain', imagePhase: 'submitted' },
+  } });
+  await db.generationTask.createMany({ data: Array.from({ length: 21 }, (_, i) => ({ projectId: project.id, id: `finished-browser-${i}`, status: 'SUCCESS', taskType: 'EXPORT' })) });
+  await page.goto(`${baseUrl}/tasks`);
+  const dashboard = page.getByRole('main');
+  const row = dashboard.getByRole('row').filter({ hasText: '任务回归样例' });
+  await row.waitFor();
+  await dashboard.getByRole('button', { name: '查看图片调用记录' }).click();
+  await dashboard.getByText('任务恢复记录', { exact: true }).waitFor();
+  await dashboard.getByText(/单图处理 · 结果未确认/).waitFor();
+  await dashboard.getByRole('button', { name: '已结束', exact: true }).click();
+  await dashboard.getByRole('textbox', { name: '搜索任务或项目' }).fill('任务回归');
+  await dashboard.getByRole('combobox', { name: '任务类型' }).selectOption('export');
+  await dashboard.getByText('本页 20 项记录', { exact: true }).waitFor();
+  await dashboard.getByRole('button', { name: '下一页' }).click();
+  await dashboard.getByText('本页 1 项记录', { exact: true }).waitFor();
+  await context.close();
+};

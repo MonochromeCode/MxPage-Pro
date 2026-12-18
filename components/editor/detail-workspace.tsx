@@ -1,5 +1,6 @@
 "use client";
 
+import { ImageCallTimeline } from "@/components/tasks/image-call-timeline";
 import { Select } from "@/components/ui/select";
 import { imageDisplayProgress } from "@/lib/tasks/image-progress";
 import { v4ImageNeedsSingleRetry } from "@/lib/detail-runs/v4-image-recovery";
@@ -256,6 +257,7 @@ export function DetailWorkspace({ initialProject, pageMode = "preview", editSect
       </div>
       <aside className="min-w-0 space-y-5">
       <section aria-label="商品信息与图片修改" className="space-y-5 rounded-2xl border p-5">
+        {selected && <ImageCallTimeline key={selected} projectId={project.id} sectionId={selected}/>}
         {skin === "taobao" && view === "phone" && <details className="border-b pb-4"><summary className="cursor-pointer text-sm font-medium">商品页信息</summary><p className="mt-3 text-xs leading-5 text-muted-foreground">填写真实信息以预览淘宝页面；仅用于手机预览，不会写入图片或发布到店铺。</p><div className="mt-4 grid gap-3">{listingFields.map(([key, label]) => <label key={key} className="space-y-1 text-xs">{label}<Input value={listing[key] || ""} maxLength={300} onChange={e => setListing(current => ({ ...current, [key]: e.target.value }))}/></label>)}<Button size="sm" variant="outline" disabled={busy || active} onClick={() => act(async () => { const latest = await fetch(base, { cache: "no-store" }).then(read); await fetch(base, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modelSnapshot: { ...latest.modelSnapshot, listingPreview: listing } }) }).then(read); toast.success("预览信息已保存"); })}>保存预览信息</Button></div></details>}
         <h2 className="font-medium">修改图片</h2><p className="text-sm text-muted-foreground">选择图片，描述想调整的内容。</p>
         <Select aria-label="选择图片" className="h-11 " value={selected} onValueChange={value => setSelected(value)}>{sections.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}</Select>

@@ -16,6 +16,8 @@ export const queueKindLabels: Record<QueueKind, string> = { detail: "详情页",
 export const taskIsRunning = (item: Pick<TaskQueueItem, "status">) => ["PENDING", "RUNNING"].includes(item.status);
 export const taskNeedsAttention = (item: Pick<TaskQueueItem, "status"> & Partial<Pick<TaskQueueItem, "failed">>) => ["WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL", "WAITING_IDENTITY", "WAITING_STRATEGY", "WAITING_DESIGN", "PARTIAL", "FAILED", "INTERRUPTED", "PENDING_QUERY", "UNCERTAIN"].includes(item.status) || (item.failed ?? 0) > 0;
 export const taskShouldShow = (item: Pick<TaskQueueItem, "status"> & Partial<Pick<TaskQueueItem, "failed">>) => taskIsRunning(item) || taskNeedsAttention(item);
+/** A running task stays in one group even when some of its images have failed. */
+export const taskCenterGroup = (item: Pick<TaskQueueItem, "status"> & Partial<Pick<TaskQueueItem, "failed">>) => taskIsRunning(item) ? "running" : taskNeedsAttention(item) ? "attention" : "history";
 export const taskStatusLabels: Record<string, string> = { WAITING_IDENTITY:"等待确认产品角色卡",WAITING_STRATEGY:"等待确认整套策划",WAITING_DESIGN:"等待确认逐页设计", PENDING: "等待执行", RUNNING: "处理中", WAITING_INPUT: "需要补充信息", WAITING_SAMPLE_APPROVAL: "等待确认样图", WAITING_PROMPTS: "等待确认提示词", SUCCESS: "已完成", COMPLETED: "已完成", PARTIAL: "部分完成，待补全", FAILED: "已失败", INTERRUPTED: "已中断", CANCELED: "已停止", PENDING_QUERY: "待查询上游结果", UNCERTAIN: "结果未确认" };
 const stages: Record<string, string> = { BRIEF: "商品理解", SUPPLEMENT: "整理补充建议", SOURCE_READ: "读取框选区域", STRATEGY: "整套策划", TYPESET: "精确排版", WAITING_SAMPLE_APPROVAL: "等待确认样图", PREPARE: "准备商品资料", PLAN: "规划商品内容", INPUT_SUGGESTIONS: "推断商品补充选项", ART_DIRECTION: "设计整套分镜", GENERATE: "生成图片", IMAGE_REVIEW: "检查图片", SET_REVIEW: "检查整套页面", WAITING_INPUT: "等待补充信息", WAITING_PROMPTS: "等待确认提示词" };
 const record = (value: unknown): Record<string, any> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {};
@@ -42,8 +44,7 @@ function hasCompletedImages(run: QueueRunRow, now: number) {
     && images.length > 0 && (!planned.length || planned.length === images.length) && images.every(image => image.assetId);
 }
 
-/** Project only public task metadata; prompts, images and provider credentials never enter the feed. */
-export function buildTaskQueue(tasks: QueueTaskRow[], runs: QueueRunRow[], now = Date.now()): TaskQueueItem[] {
+export function queueRelationships(tasks: QueueTaskRow[], runs: QueueRunRow[]) {
   const parents = tasks.filter(task => record(task.inputPayload).workflow === "detail-batch-v1");
   const parentIds = new Set(parents.map(task => task.id));
   const childRunIds = new Set(parents.flatMap(task => list(record(task.outputPayload).items).map(item => item.runId)));
@@ -52,6 +53,12 @@ export function buildTaskQueue(tasks: QueueTaskRow[], runs: QueueRunRow[], now =
     const output = record(task.outputPayload);
     if (typeof output.currentTaskId === "string") childTaskIds.add(output.currentTaskId);
   }
+  return { parentIds, childRunIds, childTaskIds, runsById: new Map(runs.map(run => [run.id, run])) };
+}
+
+/** Project only public task metadata; prompts, images and provider credentials never enter the feed. */
+export function buildTaskQueue(tasks: QueueTaskRow[], runs: QueueRunRow[], now = Date.now(), relationships = queueRelationships(tasks, runs)): TaskQueueItem[] {
+  const { parentIds, childRunIds, childTaskIds, runsById } = relationships;
   const items: TaskQueueItem[] = [];
   for (const run of runs) {
     if (childRunIds.has(run.id) || (run.idempotencyKey.startsWith("batch:") && parentIds.has(run.idempotencyKey.slice(6)))) continue;
@@ -83,7 +90,7 @@ export function buildTaskQueue(tasks: QueueTaskRow[], runs: QueueRunRow[], now =
     if (childTaskIds.has(task.id) || parentIds.has(input.batchId)) continue;
     const batch = input.workflow === "detail-batch-v1", translation = batch && Array.isArray(input.translations);
     const children = list(output.items).map(item => {
-      const child = batch && !translation && item.runId ? runs.find(run => run.id === item.runId) : undefined;
+      const child = batch && !translation && item.runId ? runsById.get(item.runId) : undefined;
       return child ? { ...item, status: hasCompletedImages(child, now) ? "COMPLETED" : child.status, message: child.stage } : item;
     }), images = list(output.images);
     const kind: QueueKind = translation || task.taskType === "TRANSLATE_PAGE" || input.editMode === "translate" ? "translation" : task.taskType === "XHS_GENERATE" ? "xhs" : batch || task.taskType === "BATCH_CREATE" ? "batch" : ["ANALYZE", "PLAN"].includes(task.taskType) ? "analysis" : task.taskType === "EXPORT" ? "export" : "image";

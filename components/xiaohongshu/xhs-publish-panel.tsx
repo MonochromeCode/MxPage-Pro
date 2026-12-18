@@ -5,6 +5,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { auditXhsPost } from "@/lib/detail-runs/xhs-copy-audit";
+import { readXhsLocalDraft, writeXhsLocalDraft, type XhsLocalDraft } from "@/lib/services/xhs-local-draft";
 
 type PublishStatus = "idle" | "login_required" | "draft_ready" | "submitting" | "published" | "uncertain" | "failed";
 type PublishState = { status: PublishStatus; projectId?: string; contentHash?: string; browserAttached?: boolean; message?: string };
@@ -17,10 +19,14 @@ async function readResponse(response: Response) {
 }
 
 export function XhsPublishPanel({ projectId, post, ready }: { projectId: string; post: SocialPost; ready: boolean }) {
+  return <ProjectPublishPanel key={projectId} projectId={projectId} post={post} ready={ready}/>;
+}
+
+function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; post: SocialPost; ready: boolean }) {
   const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState(post.title);
-  const [caption, setCaption] = useState(post.caption);
-  const [tagText, setTagText] = useState(post.hashtags.join(" "));
+  const [draft, setDraft] = useState<XhsLocalDraft | null>(null);
+  const [draftStored, setDraftStored] = useState(false);
+  const { title, caption, tagText } = draft ?? { title: post.title, caption: post.caption, tagText: post.hashtags.join(" ") };
   const [state, setState] = useState<PublishState>({ status: "idle" });
   const [preparedHash, setPreparedHash] = useState("");
   const [preparedSnapshot, setPreparedSnapshot] = useState("");
@@ -29,18 +35,18 @@ export function XhsPublishPanel({ projectId, post, ready }: { projectId: string;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const tags = useMemo(() => tagText.split(/[，,\s]+/).map(tag => tag.replace(/^#+/, "")).filter(Boolean), [tagText]);
+  const audit = useMemo(() => auditXhsPost({ title, caption, hashtags: tags }), [title, caption, tags]);
   const snapshot = JSON.stringify([title.trim(), caption.trim(), tags]);
   const canConfirm = ready && state.status === "draft_ready" && state.projectId === projectId &&
     state.browserAttached && state.contentHash === preparedHash && preparedSnapshot === snapshot;
 
-  useEffect(() => {
-    setTitle(post.title);
-    setCaption(post.caption);
-    setTagText(post.hashtags.join(" "));
+  function editDraft(next: XhsLocalDraft | null) {
+    setDraft(next);
+    setDraftStored(writeXhsLocalDraft(projectId, next));
     setPreparedHash("");
     setPreparedSnapshot("");
     setConfirmed(false);
-  }, [post.title, post.caption, post.hashtags.join(" ")]);
+  }
   useEffect(() => {
     if (!open || busy) return;
     let active = true;
@@ -99,6 +105,10 @@ export function XhsPublishPanel({ projectId, post, ready }: { projectId: string;
   return <Dialog.Root open={open} onOpenChange={next => {
     if (busy) return;
     setOpen(next);
+    if (next && !draft) {
+      const restored = readXhsLocalDraft(projectId);
+      if (restored) { setDraft(restored); setDraftStored(true); }
+    }
     if (!next) {
       setConfirmed(false);
       setVerifiedNotPublished(false);
@@ -117,9 +127,15 @@ export function XhsPublishPanel({ projectId, post, ready }: { projectId: string;
         </header>
         <div className="overflow-y-auto px-5 py-4">
           <fieldset disabled={busy} className="space-y-4">
-            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">标题</span><Textarea aria-label="小红书发布标题" rows={2} value={title} onChange={event => { setTitle(event.target.value); setPreparedHash(""); setPreparedSnapshot(""); setConfirmed(false); }}/></label>
-            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">正文</span><Textarea aria-label="小红书发布正文" rows={7} value={caption} onChange={event => { setCaption(event.target.value); setPreparedHash(""); setPreparedSnapshot(""); setConfirmed(false); }}/></label>
-            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">话题标签（空格或逗号分隔）</span><Textarea aria-label="小红书话题标签" rows={2} value={tagText} onChange={event => { setTagText(event.target.value); setPreparedHash(""); setPreparedSnapshot(""); setConfirmed(false); }}/></label>
+            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">标题</span><Textarea aria-label="小红书发布标题" rows={2} value={title} onChange={event => editDraft({ title: event.target.value, caption, tagText })}/></label>
+            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">正文</span><Textarea aria-label="小红书发布正文" rows={7} value={caption} onChange={event => editDraft({ title, caption: event.target.value, tagText })}/></label>
+            <label className="block space-y-2 text-sm"><span className="text-xs text-muted-foreground">话题标签（空格或逗号分隔）</span><Textarea aria-label="小红书话题标签" rows={2} value={tagText} onChange={event => editDraft({ title, caption, tagText: event.target.value })}/></label>
+            {draft && <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><p>{draftStored ? "文案已保存在当前浏览器" : "浏览器无法保存草稿，请在关闭前复制文案。"}</p><Button type="button" size="sm" variant="outline" onClick={() => editDraft(null)}>恢复生成初稿</Button></div>}
+            <div className="space-y-2 rounded-xl border p-3 text-sm">
+              <p className="font-medium">最终稿核对</p>
+              <p className="text-xs text-muted-foreground">按当前标题、正文和话题检查。本地提示供人工核对，不拦截发布。</p>
+              {audit.length ? <ul className="list-disc space-y-1 pl-5">{audit.map((issue, i) => <li key={`${issue.kind}-${i}`}>{issue.message}<span className="break-words text-xs text-muted-foreground">（{issue.evidence}）</span></li>)}</ul> : <p className="text-xs text-muted-foreground">未发现常见问题，请再核对事实和配图。</p>}
+            </div>
             {state.message && <p role="status" className="text-sm">{state.message}</p>}
             {state.status === "draft_ready" && !state.browserAttached && <p className="text-sm text-amber-800">应用重启后，原浏览器草稿不能直接提交。重新准备只会填入内容，不会发布。</p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

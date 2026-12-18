@@ -14,6 +14,14 @@ test("XHS copy audit leaves grounded copy alone", () => {
   assert.deepEqual(issues, []);
 });
 
+test("XHS style hints leave titles and publication text unchanged", () => {
+  const post = { title: "日常收纳", caption: "随着科技的不断发展，让我们拭目以待。" };
+  const original = JSON.stringify(post);
+  const issues = auditXhsPost(post);
+  assert.ok(issues.some(issue => issue.kind === "style" && issue.evidence.includes("随着")));
+  assert.equal(JSON.stringify(post), original);
+});
+
 test("XHS claim source audit only matches exact user-provided excerpts and present copy", () => {
   const post = {
     title: "说明书标注 800W",

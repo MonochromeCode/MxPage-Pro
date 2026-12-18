@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
-import { mkdtemp, readdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -61,6 +61,77 @@ test("documented capabilities restrict options; unknown routes retain compatibil
   const unknown = imageCapabilities("https://private.test/v1", { modelId: "custom-unchanged" });
   assert.equal(unknown.evidence, "inferred"); assert.equal(unknown.maxReferences, null); assert.ok(unknown.qualities.includes("max"));
   assert.deepEqual(commonImageOptions([known, unknown], "qualities"), known.qualities);
+});
+
+test("image history route reads only visible project sections and never dispatches a provider request", async () => {
+  assert.equal(process.env.STORAGE_ROOT, path.join(directory, "storage"));
+  assert.ok(process.env.DATABASE_URL?.includes(path.basename(directory)));
+  const monitor = path.join(directory, "storage", "monitor");
+  await mkdir(monitor, { recursive: true });
+  await writeFile(path.join(monitor, "api-usage.jsonl"), [projectId, "other-project"].map(id => JSON.stringify({
+    id, projectId: id, sectionId, category: "image_generation", model: "original-model-A", timestamp: new Date().toISOString(),
+    success: false, statusCode: 0, durationMs: 1200, actualCostUsd: null,
+    credentialFingerprint: "private-history-fixture", errorMessage: "private-history-fixture", providerBaseUrl: "https://private-history-fixture.test", endpoint: "/images",
+  })).join("\n") + "\n");
+  const { GET } = await import("../app/api/projects/[id]/image-history/route");
+  await pendingTask({ imageRecovery: { prompt: "private-history-fixture" }, upstreamImageTask: { id: "private-history-fixture", status: "pending" } });
+  const requestCount = requests.length;
+  const response = await GET(new Request("http://local.test"), { params: { id: projectId } });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(body.data.images.length, 1);
+  assert.equal(body.data.images[0].calls.length, 1);
+  assert.equal(body.data.images[0].calls[0].id, projectId);
+  assert.equal(JSON.stringify(body).includes("private-history-fixture"), false);
+  assert.equal(body.data.images[0].calls[0].costUsd, null);
+  assert.equal(body.data.images[0].attempts[0].state, "query");
+  assert.equal(body.data.images[0].attempts[0].hasReceipt, true);
+  assert.equal(body.data.images[0].saved, false);
+  const unrelated = await GET(new Request("http://local.test?sectionId=other"), { params: { id: projectId } });
+  assert.deepEqual((await unrelated.json()).data.images, []);
+  const missing = await GET(new Request("http://local.test"), { params: { id: "missing" } });
+  assert.equal(missing.status, 404);
+  const hidden = await db.project.create({ data: { name: "Hidden", platform: "__mxpage_system_task__", style: "test" } });
+  assert.equal((await GET(new Request("http://local.test"), { params: { id: hidden.id } })).status, 404);
+  assert.equal(requests.length, requestCount);
+});
+
+test("queue retains old actionable records and pages finished records with filters and stable ties", async () => {
+  const project = await db.project.create({ data: { name: "Queue Fixture", platform: "general_ecommerce", style: "test" } });
+  const common = { projectId: project.id, createdAt: new Date("2024-01-01"), updatedAt: new Date("2024-01-01") };
+  await db.generationTask.createMany({ data: [
+    ...Array.from({ length: 220 }, (_, i) => ({ ...common, id: `queue-done-${i}`, createdAt: new Date("2025-01-01"), taskType: "EXPORT" as const, status: "SUCCESS" as const })),
+    { ...common, id: "queue-old-failure", taskType: "GENERATE", status: "FAILED" },
+    { ...common, id: "queue-old-receipt", taskType: "GENERATE", status: "SUCCESS", outputPayload: { upstreamImageTask: { id: "receipt", status: "pending" }, imageRecovery: {} } },
+    { ...common, id: "queue-batch", taskType: "BATCH_CREATE", status: "SUCCESS", inputPayload: { workflow: "detail-batch-v1" }, outputPayload: { items: [{ runId: "queue-child", status: "COMPLETED" }] } },
+    { ...common, id: "queue-hidden-child", taskType: "GENERATE", status: "FAILED", inputPayload: { batchId: "queue-batch" } },
+  ] });
+  const run = { ...common, id: "queue-child", idempotencyKey: "unrelated-key", stage: "GENERATE", status: "FAILED", input: {}, checkpoint: {} };
+  await db.detailRun.create({ data: run });
+  const { GET } = await import("../app/api/tasks/queue/route");
+  const fetchQueue = async (query = "") => {
+    const response = await GET(new Request(`http://local.test/api/tasks/queue${query}`));
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+  const open = (await fetchQueue()).filter((item: { sourceId: string }) => item.sourceId.startsWith("queue-"));
+  assert.deepEqual(open.map((item: { sourceId: string }) => item.sourceId).sort(), ["queue-batch", "queue-old-failure", "queue-old-receipt"]);
+  const history = "?group=history&search=queue%20fixture&kind=export";
+  const ids: string[] = [];
+  let cursor = "";
+  do {
+    const page = await fetchQueue(`${history}&cursor=${encodeURIComponent(cursor)}`);
+    assert.equal(page.items.length, 20);
+    ids.push(...page.items.map((item: { sourceId: string }) => item.sourceId));
+    cursor = page.nextCursor ?? "";
+  } while (cursor && ids.length <= 220);
+  assert.equal(ids.length, 220);
+  assert.equal(new Set(ids).size, 220);
+  await db.detailRun.update({ where: { id: run.id }, data: { status: "COMPLETED" } });
+  assert.equal((await fetchQueue()).some((item: { sourceId: string }) => item.sourceId === "queue-batch"), false);
+  const batches = await fetchQueue("?group=history&kind=batch");
+  assert.equal(batches.items.some((item: { sourceId: string }) => item.sourceId === "queue-batch"), true);
 });
 test("outcomes distinguish receipts, definite rejection, and transport uncertainty", () => {
   assert.equal(imageOutcome(new Error("timeout")), "uncertain");

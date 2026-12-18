@@ -14,9 +14,8 @@ import { imageTaskLifecycle, prepareImageRecovery, trackedImageRequest } from ".
 import {
   assertTaskNotCanceled,
   completeTask,
-  createTask,
+  claimSingleImageTask,
   failTask,
-  findRecentRunningTask,
   registerTaskAbortController,
   releaseTaskAbortController,
 } from "@/lib/services/task-service";
@@ -581,18 +580,8 @@ async function generateSectionImageInternal(
     throw new Error("Section not found.");
   }
 
-  const runningTask = await findRecentRunningTask({
-    projectId,
-    sectionId,
-    taskType: options?.regenerate ? "REGENERATE" : "GENERATE",
-    maxAgeMinutes: 20,
-  });
-  if (runningTask) {
-    throw new Error("当前模块图仍在生成中，请等待这一轮完成后再试。");
-  }
-
   const generationProvider = await getProviderAdapter(undefined, undefined, { type: "image_gen" });
-  const task = await createTask({
+  const task = await claimSingleImageTask({
     projectId,
     sectionId,
     taskType: options?.regenerate ? "REGENERATE" : "GENERATE",
@@ -907,17 +896,7 @@ export async function editSectionImage(
       .map((asset) => assetToDataUrl(asset)),
   );
   const effectiveContentLanguage = editMode === "translate" ? normalizeContentLanguage(options?.targetLanguage) : generationSettings.contentLanguage;
-  const runningTask = await findRecentRunningTask({
-    projectId,
-    sectionId,
-    taskType: "REGENERATE",
-    maxAgeMinutes: 20,
-  });
-  if (runningTask) {
-    throw new Error("当前模块图仍在重绘或增强中，请等待这一轮完成后再试。");
-  }
-
-  const task = await createTask({
+  const task = await claimSingleImageTask({
     projectId,
     sectionId,
     taskType: "REGENERATE",

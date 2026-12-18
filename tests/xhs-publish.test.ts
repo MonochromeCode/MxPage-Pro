@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { normalizeXhsTopics, isLocalXhsPublisherEnabled, isLocalXhsPublishRequest, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+import { assertXhsDraftMatches } from "@/lib/services/xhs-publish-draft";
+
+test("submission rejects changes to live titles, body, topic identity, and ordered image previews", () => {
+  const prepared = { title: "标题", body: "正文", topicTokens: ["topic-id"], images: ["first", "second"] };
+  assert.doesNotThrow(() => assertXhsDraftMatches(prepared, { ...prepared, images: [...prepared.images] }));
+  for (const changed of [
+    { title: "新标题" }, { body: "新正文" }, { topicTokens: ["different-id"] },
+    { images: ["second", "first"] }, { images: ["first"] }, { images: ["first", "replacement"] },
+  ]) {
+    assert.throws(() => assertXhsDraftMatches(prepared, { ...prepared, ...changed }), /本次未发布/);
+  }
+});
 
 test("publish topics normalize hash prefixes and omit duplicates and empty entries", () => {
   assert.deepEqual(normalizeXhsTopics([" #收纳 ", "生活", "##", "收纳"]), ["收纳", "生活"]);

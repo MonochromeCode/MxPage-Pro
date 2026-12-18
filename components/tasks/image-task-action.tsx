@@ -12,7 +12,7 @@ export function ImageTaskAction({ item }: { item: TaskQueueItem }) {
     setBusy(true);
     try {
       const task = await readApiResponse(await fetch(`/api/tasks/${item.sourceId}/query-image`, { method: "POST" }));
-      setUrl(task.outputPayload?.imageUrl); toast.success("图片结果已保存，可在作品或历史版本中查看。");
+      setUrl(task.outputPayload?.imageUrl); window.dispatchEvent(new Event("mxpage:queue-refresh")); toast.success("图片结果已保存，可在作品或历史版本中查看。");
     } catch (error) { toast.error(requestErrorMessage(error)); }
     finally { setBusy(false); }
   }}>{busy ? "正在查询原任务…" : "查询原结果（不重新生成）"}</button>;

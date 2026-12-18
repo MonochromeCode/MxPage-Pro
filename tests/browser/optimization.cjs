@@ -112,4 +112,35 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await dashboard.getByRole('button', { name: '下一页' }).click();
   await dashboard.getByText('本页 1 项记录', { exact: true }).waitFor();
   await context.close();
+
+  const desktop = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await desktop.goto(baseUrl);
+  await desktop.getByRole('heading', { name: '上传商品素材' }).waitFor();
+  await desktop.getByRole('button', { name: '批量生成', exact: true }).click();
+  await desktop.getByRole('heading', { name: '批量详情页', exact: true }).waitFor();
+  await desktop.getByRole('button', { name: '单商品', exact: true }).click();
+  await desktop.getByRole('heading', { name: '上传商品素材' }).waitFor();
+  await desktop.locator('.workbench-proof img').last().evaluate(img => img.decode());
+  await desktop.screenshot({ path: 'test-output/browser-regression/workbench-desktop.png', animations: 'disabled' });
+  await desktop.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '任务中心' }).click();
+  await desktop.getByRole('heading', { name: '任务中心', exact: true }).waitFor();
+  await desktop.close();
+
+  const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+  await mobile.addInitScript(() => localStorage.setItem('mxpage-theme', 'dark'));
+  await mobile.route('**/api/xiaohongshu/topics?*', route => ok(route, { id: firstTopic, title: '选题示例', brief: '选题示例' }));
+  await mobile.goto(baseUrl);
+  const nav = mobile.getByRole('navigation', { name: '移动端主导航' });
+  await nav.getByRole('link', { name: '一键详情页' }).waitFor();
+  assert.equal(await mobile.locator('html').getAttribute('data-theme'), 'dark');
+  const upload = await mobile.getByRole('button', { name: '选择商品图片' }).boundingBox();
+  assert.ok(upload && upload.y + upload.height <= 812, 'upload action should fit in the first mobile screen');
+  await mobile.screenshot({ path: 'test-output/browser-regression/workbench-mobile-dark.png', animations: 'disabled' });
+  for (const name of ['详情页翻译', '小红书图文', '我的作品', '任务中心']) {
+    await nav.getByRole('link', { name, exact: true }).click();
+    await mobile.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
+    assert.equal(await nav.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await mobile.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth), true, name + ' overflows on mobile');
+  }
+  await mobile.close();
 };

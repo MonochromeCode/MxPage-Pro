@@ -74,7 +74,7 @@ export function TaskHistory() {
   const displayError = group === "history" ? historyError : error;
   const resetPage = () => { setPage(1); setHistoryCursors([]); };
   return <section className="space-y-6">
-    <header><Link href="/history" className="text-sm text-muted-foreground">← 我的作品</Link><h1 className="mt-3 text-2xl font-semibold">任务中心</h1><p className="mt-2 text-sm text-muted-foreground">待处理任务不受时间限制。已结束记录可翻页和搜索；本机识别记录仅保存在当前浏览器。</p></header>
+    <header className="workspace-heading"><div className="space-y-2"><h1>任务中心</h1><p className="max-w-[60ch] text-sm leading-6 text-muted-foreground">查看待处理任务，或搜索已结束的记录。本机识别记录仅保存在当前浏览器。</p></div></header>
     <div className="flex flex-wrap gap-2" role="group" aria-label="任务状态筛选">{[["attention", "等你处理"], ["running", "正在执行"], ["history", "已结束"], ["local", "本机识别"]].map(([value, label]) => <Button key={value} variant={group === value ? "default" : "outline"} size="sm" aria-pressed={group === value} onClick={() => { setGroup(value); resetPage(); }}>{label}{value === "history" ? "" : `（${value === "local" ? requests.length : all.filter(item => taskCenterGroup(item) === value).length}）`}</Button>)}</div>
     <input aria-label="搜索任务或项目" placeholder="搜索任务或项目名称" className="w-full rounded-xl border bg-background px-3 py-2 text-sm" maxLength={200} value={search} onChange={event => { setSearch(event.target.value); resetPage(); }}/>
 

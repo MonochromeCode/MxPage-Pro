@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { BookOpenText, FolderKanban, History, Languages } from "lucide-react";
+import { BookOpenText, FolderKanban, History, Languages, ListTodo } from "lucide-react";
 
 import { ApiStatusIndicator } from "@/components/layout/api-status-indicator";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -23,6 +23,7 @@ const navItems = [
   { href: "/translate", label: "详情页翻译", icon: Languages },
   { href: "/xiaohongshu", label: "小红书图文", icon: BookOpenText },
   { href: "/history", label: "我的作品", icon: History },
+  { href: "/tasks", label: "任务中心", icon: ListTodo },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -46,28 +47,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeNavHref = navItems.find(item => item.href !== "/" && (pathname === item.href || pathname.startsWith(`${item.href}/`)))?.href
     ?? (pathname === "/tasks" || /^\/projects\/[^/]+\/(editor|export)(\/|$)/.test(pathname) ? "/history" : "/");
   return (
-    <div className="min-h-screen text-foreground" style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
-      <div className="mx-auto min-h-screen max-w-[1600px] px-4 py-5 md:px-6">
+    <div className="workspace-shell min-h-screen text-foreground" style={{ "--sidebar-width": `${width}px` } as CSSProperties}>
+      <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-card focus:p-3">跳到页面内容</a>
+      <div className="mx-auto min-h-screen max-w-[1600px] px-3 py-3 md:px-6 md:py-5">
         <aside
           id="desktop-sidebar"
-          className="fixed top-5 z-40 hidden h-[calc(100vh-2.5rem)] w-[var(--sidebar-width)] rounded-[2rem] border border-border bg-card shadow-soft md:block"
+          className="fixed top-5 z-40 hidden h-[calc(100dvh-2.5rem)] w-[var(--sidebar-width)] rounded-2xl border border-border bg-card md:block"
           style={{ left: "max(1.5rem, calc((100vw - 1600px) / 2 + 1.5rem))" }}
         >
           <div className="scrollbar-hidden flex h-full flex-col overflow-y-auto rounded-[inherit] p-5">
           <Link
             href="/"
-            className="flex items-center gap-4 rounded-2xl border border-border bg-background p-4"
+            className="flex items-center gap-3 border-b border-border pb-5"
           >
             <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-white">
-              <img src="/brand-icon.ico" alt={appName} className="h-full w-full object-cover" suppressHydrationWarning />
+              <img src="/brand-icon.ico" alt="" className="h-full w-full object-cover" />
             </div>
             <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-lg font-semibold leading-6 tracking-normal text-slate-950 dark:text-white">{appName}</p>
-              <p className="truncate text-xs leading-5 tracking-[0.02em] text-muted-foreground">AI 商品图文工作台</p>
+              <p className="truncate text-base font-semibold leading-6">{appName}</p>
+              <p className="truncate text-xs leading-5 text-muted-foreground">商品图文工作台</p>
             </div>
           </Link>
 
-          {isSettings ? <div className="mt-6"><SettingsNav /></div> : <nav aria-label="主导航" className="mt-6 space-y-2">
+          {isSettings ? <div className="mt-6"><SettingsNav /></div> : <nav aria-label="主导航" className="mt-5 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -76,9 +78,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-current={activeNavHref === item.href ? "page" : undefined}
                   className={cn(
-                    "flex items-center gap-3 rounded-2xl px-4 py-3 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "workspace-nav-link flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     activeNavHref === item.href
-                      ? "bg-secondary font-medium text-foreground ring-1 ring-inset ring-border"
+                      ? "font-semibold"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground",
                   )}
                 >
@@ -119,19 +121,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ><span className="h-10 w-1 rounded-full bg-border group-hover:bg-muted-foreground group-focus-visible:bg-foreground group-active:bg-foreground"/></div>
         </aside>
 
-        <main className="min-w-0 rounded-[2rem] border border-border bg-card p-5 shadow-soft md:ml-[calc(var(--sidebar-width)+1rem)] md:min-h-[calc(100vh-2.5rem)] md:px-6 md:py-5">
+        <main id="workspace-main" tabIndex={-1} className="min-w-0 rounded-2xl border border-border bg-card px-3 pb-20 pt-3 sm:px-5 md:ml-[calc(var(--sidebar-width)+1rem)] md:min-h-[calc(100dvh-2.5rem)] md:px-6 md:pt-5 xl:px-8">
           <div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b pb-4">
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
               <div className="shrink-0 md:hidden"><UserMenu compact /></div>
-              {isHome
-                ? <div id="home-create-mode" className="empty:hidden" />
-                : !isDetailFlow && <span className="hidden text-sm font-medium md:block">{isSettings ? "设置" : navItems.find(item => item.href === activeNavHref)?.label}</span>}
+              <span className="text-sm font-medium">{isSettings ? "设置" : navItems.find(item => item.href === activeNavHref)?.label}</span>
             </div>
             <ApiStatusIndicator modelOnly={isHome || isDetailFlow} />
           </div>
-          {isSettings ? <div className="mb-6 border-b border-border pb-4 md:hidden"><SettingsNav mobile /></div> : <nav aria-label="移动端主导航" className="mb-6 flex flex-wrap gap-2 border-b border-border pb-4 md:hidden">
+          {isSettings ? <div className="mb-5 border-b border-border pb-4 md:hidden"><SettingsNav mobile /></div> : <nav aria-label="移动端主导航" className="mb-4 grid grid-cols-2 gap-1 border-b border-border pb-3 min-[360px]:grid-cols-3 md:hidden">
             {navItems.map(({ href, label, icon: Icon }) => (
-              <Link key={href} href={href} aria-current={activeNavHref === href ? "page" : undefined} className={cn("flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", activeNavHref === href ? "bg-secondary font-medium text-foreground ring-1 ring-inset ring-border" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+              <Link key={href} href={href} aria-current={activeNavHref === href ? "page" : undefined} className={cn("workspace-nav-link flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", activeNavHref === href ? "font-semibold" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
                 <Icon aria-hidden="true" className="h-4 w-4" />
                 {label}
               </Link>

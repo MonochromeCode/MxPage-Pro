@@ -125,7 +125,7 @@ export function QuickStartWorkspace() {
     <header className="flow-heading"><h1>上传商品素材</h1><p>添加同一商品的原图。最多 8 张，每张不超过 20 MB，第一张作为主图。</p></header>
     <fieldset disabled={uploadDisabled} className="flow-upload-grid">
       <input ref={fileInput} aria-label="上传商品图片" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }}/>
-      <div {...dropHandlers} className={`flow-upload-canvas ${dragging ? "ring-2 ring-foreground" : ""}`}>
+      <div {...dropHandlers} className={`flow-upload-canvas ${files.length ? "" : "flow-upload-empty"} ${dragging ? "ring-2 ring-foreground" : ""}`}>
         {files.length ? <>
           <img src={previews[previewIndex]} alt={previewIndex===0?"商品主图":files[previewIndex].name} className="h-full w-full object-cover object-center"/>
           <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-center gap-2">

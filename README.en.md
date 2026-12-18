@@ -8,6 +8,8 @@ Turn product photos into listing images and detail pages, translate image batche
 
 ## Main features
 
+Switch between single product and batch creation on the home page. Open translation, Xiaohongshu, projects, and tasks from the sidebar or the mobile navigation.
+
 | Feature | What you can do |
 | --- | --- |
 | **Product hero images and detail pages** | Upload photos → check product facts → edit page prompts → approve one sample → generate the set. Edit individual images, revisit versions, and export a ZIP or a stitched detail image. |

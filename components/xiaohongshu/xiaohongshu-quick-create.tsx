@@ -15,6 +15,7 @@ import type { V4Checkpoint } from "@/lib/detail-runs/service-v4";
 import { auditXhsClaimSources, auditXhsPost, xhsSourceNotesFromBrief } from "@/lib/detail-runs/xhs-copy-audit";
 import { XhsPublishPanel } from "./xhs-publish-panel";
 import { XhsSchedulePanel } from "./xhs-schedule-panel";
+import { PageHeader } from "@/components/shared/page-header";
 import type { TrendTopic } from "@/lib/services/xhs-online-topics";
 
 type Project = { id: string; name: string; description: string; modelSnapshot?: { socialPost?: { title: string; caption: string; hashtags: string[]; claimChecks?: { text: string; evidence: string; kind: "fact" | "experience" | "metric" | "comparison" }[] } }; sections: XhsGallerySection[] };
@@ -217,9 +218,9 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       .catch(() => { if (!cancelled) setSimilarPosts([]); });
     return () => { cancelled = true; };
   }, [id, social?.title, social?.caption]);
-  return <section className="mx-auto max-w-4xl space-y-7 py-6">
+  return <section className="mx-auto max-w-4xl space-y-6">
+    <PageHeader title="小红书图文" description="从选题开始，生成标题、正文、话题和配图。"/>
     {localPublisherEnabled && <XhsSchedulePanel/>}
-    <header><p className="text-sm text-muted-foreground">小红书创作</p><h1 className="mt-3 text-3xl font-semibold">说出想法，生成一篇完整图文</h1><p className="mt-3 text-muted-foreground">配图、标题、正文、标签，一次完成。</p></header>
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
     {!id ? <div className="space-y-4">
       <div className="space-y-2">

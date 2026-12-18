@@ -141,7 +141,7 @@ export function BatchDetailWorkspace({ translation = false }: { translation?: bo
     try { localStorage.removeItem(storageKey); } catch {}
   }
   return <section className="mx-auto max-w-4xl space-y-7 py-6">
-    <header><p className="text-sm text-muted-foreground">MxPage-Pro · {translation ? "详情页翻译" : "批量详情页"}</p><h1 className="mt-3 text-3xl font-semibold">{translation ? "一套详情页，面向多种语言" : "一整个文件夹，逐套完成"}</h1><p className="mt-4 text-muted-foreground">{translation ? "上传已有详情图，选择多个目标语言。每种语言独立保存，完成即可预览和下载。" : "每张独立商品图，或每个商品子文件夹，生成一套详情页。完成一套，立即展示一套。"}</p></header>
+    <header className="workspace-heading"><div className="space-y-2"><h1>{translation ? "详情页翻译" : "批量详情页"}</h1><p className="max-w-[60ch] text-sm leading-6 text-muted-foreground">{translation ? "上传详情图并选择目标语言。译图按语言保存，可分别预览和下载。" : "每张独立商品图或每个商品子文件夹生成一套详情页，完成一套就能查看一套。"}</p></div></header>
     {!batch && <>
       <fieldset disabled={busy || prepared} className="space-y-6 disabled:opacity-70">
         {translation && <div className="flex flex-wrap gap-2" role="group" aria-label="翻译上传模式">{(["single", "multiple", "folder"] as const).map(mode => <Button key={mode} type="button" variant={uploadMode === mode ? "default" : "outline"} aria-pressed={uploadMode === mode} onClick={() => { setUploadMode(mode); setGroups([]); }}>{mode === "single" ? "单张翻译" : mode === "multiple" ? "多张翻译" : "文件夹批量"}</Button>)}</div>}

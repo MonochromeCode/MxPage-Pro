@@ -1,18 +1,19 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
 
 import { prisma } from "@/lib/db/prisma";
 import { visibleProjectsWhere } from "@/lib/services/project-visibility";
 import { env } from "@/lib/utils/env";
 import { canUseXhsPublisher } from "@/lib/services/xhs-publisher-access";
 import { findXhsPublishButton } from "@/lib/services/xhs-publish-button";
-import { buildXhsPublishBody, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+import { normalizeXhsTopics, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+import { assertXhsTopicsPresent, fillXhsTopics } from "@/lib/services/xhs-publish-topics";
 
 const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
 type StoredState = { status: XhsPublishStatus; projectId?: string; contentHash?: string; updatedAt: string; message?: string };
-type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; state?: StoredState; busy: boolean };
+type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; topicReview?: { editor: Locator; topics: string[] }; state?: StoredState; busy: boolean };
 const runtime: Runtime = (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher ?? { busy: false };
 (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher = runtime;
 
@@ -115,6 +116,7 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
     if (current.status === "published" && current.projectId === input.projectId && current.contentHash === contentHash) throw new Error("这篇作品已记录为发布成功。");
     const imagePaths = await projectImages(input.projectId);
     runtime.preparedPage = undefined;
+    runtime.topicReview = undefined;
     const page = await ensureBrowser();
     await page.goto(creatorUrl.href, { waitUntil: "domcontentloaded" });
     await page.bringToFront();
@@ -129,10 +131,14 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
     const titleField = page.locator('input[placeholder*="标题"], textarea[placeholder*="标题"]').first();
     const bodyField = page.locator('.tiptap[contenteditable="true"], .ProseMirror[contenteditable="true"], textarea[placeholder*="正文"]').first();
     await titleField.fill(input.title.trim(), { timeout: 20000 });
-    await bodyField.fill(buildXhsPublishBody(input.caption, input.hashtags), { timeout: 10000 });
+    await bodyField.fill(input.caption.trim(), { timeout: 10000 });
+    const topics = normalizeXhsTopics(input.hashtags);
+    await fillXhsTopics(page, bodyField, topics);
+    await assertXhsTopicsPresent(bodyField, topics);
     await saveState({ status: "draft_ready", projectId: input.projectId, contentHash, updatedAt: new Date().toISOString(), message: "图片和文案已填入小红书创作中心，请核对浏览器里的最终效果。" });
     if (!isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
     runtime.preparedPage = page;
+    runtime.topicReview = { editor: bodyField, topics };
     return getXhsPublishState();
   } finally { runtime.busy = false; }
 }
@@ -150,8 +156,10 @@ export async function submitXhsPublish(input: { projectId: string; contentHash: 
     if (!input.confirmed) throw new Error("请先确认已在浏览器中核对标题、正文和配图。");
     if (current.status !== "draft_ready" || current.projectId !== input.projectId || current.contentHash !== input.contentHash) throw new Error("当前浏览器草稿与页面文案不一致。请重新准备发布。");
     const page = runtime.preparedPage;
-    if (!page || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
+    const topicReview = runtime.topicReview;
+    if (!page || !topicReview || page.isClosed() || !isCreatorEditor(page)) throw new Error("发布页面已关闭或切换，请重新准备发布。");
     const publishButton = await findXhsPublishButton(page);
+    await assertXhsTopicsPresent(topicReview.editor, topicReview.topics);
     if (runtime.preparedPage !== page || !isCreatorEditor(page)) throw new Error("创作中心页面已切换，请重新准备发布。");
     let clicked = false;
     await saveState({ ...current, status: "submitting", updatedAt: new Date().toISOString(), message: "正在提交。请勿重复点击。" });

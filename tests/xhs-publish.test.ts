@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildXhsPublishBody, isLocalXhsPublisherEnabled, isLocalXhsPublishRequest, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+import { normalizeXhsTopics, isLocalXhsPublisherEnabled, isLocalXhsPublishRequest, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 
-test("published body puts hashtags after the caption and normalizes hash prefixes", () => {
-  assert.equal(buildXhsPublishBody("  一段正文  ", ["#收纳", "生活", "##"]), "一段正文\n\n#收纳 #生活");
+test("publish topics normalize hash prefixes and omit duplicates and empty entries", () => {
+  assert.deepEqual(normalizeXhsTopics([" #收纳 ", "生活", "##", "收纳"]), ["收纳", "生活"]);
 });
 
 test("publish hash follows the exact normalized content sent to the creator page", () => {

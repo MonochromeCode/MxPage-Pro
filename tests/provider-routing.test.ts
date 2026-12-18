@@ -52,21 +52,21 @@ test("native model discovery preserves resource IDs, advertises endpoints and ne
   assert.deepEqual(requests, ["https://generativelanguage.googleapis.com/v1beta/models"]);
 });
 
-test("model discovery stops fallback after its shared deadline or an auth failure", async t => {
+test("model discovery retries a timed-out read five times without using fallbacks, and never retries auth errors", async t => {
   const { OpenAICompatibleAdapter } = await import("../lib/ai/adapters/openai-compatible");
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  let response = new Response("route not found", { status: 404 });
+  let status = 404;
   const mock = t.mock.method(globalThis, "fetch", async () => {
     now += 30_001;
-    return response;
+    return new Response("test response", { status });
   });
   const adapter = new OpenAICompatibleAdapter("https://routing.test/prefix", credentials.apiKey);
-  await assert.rejects(adapter.listModels(), /timed out after 30000ms/);
-  assert.equal(mock.mock.callCount(), 1);
-  response = new Response("account not found", { status: 401 });
+  await assert.rejects(adapter.listModels(), { code: "MODEL_CATALOG_TIMEOUT", status: 504 });
+  assert.equal(mock.mock.callCount(), 6);
+  status = 401;
   await assert.rejects(adapter.listModels(), { status: 401, code: "PROVIDER_DISCOVERY_AUTH_ERROR" });
-  assert.equal(mock.mock.callCount(), 2);
+  assert.equal(mock.mock.callCount(), 7);
 });
 
 test("catalog discovery retains returned GPT Image IDs and never invents missing image models", async t => {

@@ -75,8 +75,8 @@ export interface ImageGenerationResult {
 }
 
 export interface ProviderAdapter {
-  testConnection(): Promise<{ ok: boolean; providerLabel: string; modelCount: number }>;
-  listModels(): Promise<Array<{ id: string; label: string; type?: string | null; category?: string | null; modalities?: string[] }>>;
+  testConnection(signal?: AbortSignal): Promise<{ ok: boolean; providerLabel: string; modelCount: number }>;
+  listModels(signal?: AbortSignal): Promise<Array<{ id: string; label: string; type?: string | null; category?: string | null; modalities?: string[] }>>;
   generateText(input: TextRequest): Promise<{ text: string }>;
   generateStructured<T>(input: StructuredRequest<T>): Promise<{ parsed: T; raw: string }>;
   generateImage(input: ImageGenerationRequest): Promise<ImageGenerationResult>;

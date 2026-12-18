@@ -5,6 +5,7 @@ import { normalizeOpenAiBaseUrl, type TextSettings } from "@/lib/ai/text-protoco
 import { resolveImageModel, resolveImageProtocol, type ImageSettings } from "@/lib/ai/image-protocol";
 import { generateEvoLinkImage } from "./evolink-image";
 import { closeAiDallEProfile } from "../closeai-catalog";
+import { isModelReadTimeout, retryModelRead, modelReadRetries } from "../read-retry";
 
 import type {
   AiMonitorContext,
@@ -616,8 +617,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     throw new Error(`Google protocol request failed: ${errorSummary}`);
   }
 
-  async testConnection() {
-    const models = await this.listModels();
+  async testConnection(signal?: AbortSignal) {
+    const models = await this.listModels(signal);
     return {
       ok: true,
       providerLabel: normalizeBaseUrl(this.baseUrl),
@@ -625,13 +626,23 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     };
   }
 
-  async listModels() {
+  async listModels(signal?: AbortSignal) {
+    return retryModelRead(() => this.readModelCatalog(signal), { signal }).catch(error => {
+      if (signal?.aborted) throw error;
+      if (isModelReadTimeout(error)) {
+        throw Object.assign(new Error(`读取模型列表超时，已重试 ${modelReadRetries} 次。请检查服务地址或网络后再试。`), { code: "MODEL_CATALOG_TIMEOUT", status: 504, cause: error });
+      }
+      throw error;
+    });
+  }
+
+  private async readModelCatalog(signal?: AbortSignal) {
     // Read-only discovery may try another documented endpoint after 404/405.
     // Auth errors, timeouts and accepted responses never trigger a fallback.
     const discoveryTimeoutMs = 30_000;
     const discoveryDeadline = Date.now() + discoveryTimeoutMs;
     const headers = { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01", "x-goog-api-key": this.apiKey };
-    const init = { method: "GET", headers };
+    const init = { method: "GET", headers, signal };
     const nativeUrl = `${normalizeOpenAiBaseUrl(this.baseUrl).replace(/\/v\d+(?:beta)?$/, "/v1beta")}/models`;
     const nativeOrigin = new URL(this.baseUrl).hostname === "generativelanguage.googleapis.com";
     let response = nativeOrigin

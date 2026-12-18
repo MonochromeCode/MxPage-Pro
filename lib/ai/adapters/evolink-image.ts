@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { ImageGenerationRequest, ImageGenerationResult } from "../provider-client";
 import type { ImageContract } from "../image-protocol";
 import { evoLinkImageParameters } from "../image-parameters";
+import { retryModelRead } from "../read-retry";
 
 type ResponseBody = { ok: boolean; status: number; body: string };
 type Transport = (url: string, init: RequestInit, timeoutMs: number) => Promise<ResponseBody>;
@@ -24,7 +25,7 @@ export async function generateEvoLinkImage(
     return ms;
   };
   const jsonRequest = async (url: string, init: RequestInit) => {
-    const response = await request(url, { ...init, signal: input.signal, redirect: "error" }, remaining());
+    const response = await request(url, { ...init, signal: input.signal, redirect: "error" }, init.method === "GET" ? Math.min(30_000, remaining()) : remaining());
     if (!response.ok) throw Object.assign(new Error(`图片服务请求失败（${response.status}，${new URL(url).pathname}）。${task ? "上游任务编号已保存，继续时只查询结果。" : "请检查服务接口与模型配置。"}`), {
       status: response.status,
       code: !task && [404, 405].includes(response.status) ? "IMAGE_ENDPOINT_UNAVAILABLE" : "IMAGE_REQUEST_FAILED",
@@ -61,7 +62,10 @@ export async function generateEvoLinkImage(
   if (task.protocol !== "evolink_tasks" || !task.id || task.status === "failed") throw new Error("上游图片任务已失败，请明确重试后再提交新任务。");
   while (true) {
     let result: any;
-    try { result = await jsonRequest(`${api}/tasks/${encodeURIComponent(task.id)}`, { method: "GET" }); }
+    try {
+      const url = `${api}/tasks/${encodeURIComponent(task.id)}`;
+      result = await retryModelRead(() => jsonRequest(url, { method: "GET" }), { signal: input.signal, deadline });
+    }
     catch (cause) {
       input.signal?.throwIfAborted();
       if ((cause as { code?: string })?.code === "IMAGE_TASK_PENDING") throw cause;

@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
     try {
     const parsed = providerInputSchema.parse(await request.json());
     const input = await resolveProviderConnectionInput(parsed);
-    const result = await testProviderConnection(input);
+    const result = await testProviderConnection(input, request.signal);
     return ok(result);
     } catch (error) {
       return handleRouteError(error);

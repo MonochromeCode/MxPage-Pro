@@ -166,7 +166,8 @@
 - [Chinese README](https://github.com/MonochromeCode/MxPage/blob/main/README.md)
 - [English README](https://github.com/MonochromeCode/MxPage/blob/main/README.en.md)
 - [AGENTS.md contributor instructions](https://github.com/MonochromeCode/MxPage/blob/main/AGENTS.md)
-- [v0.4.1 release](https://github.com/MonochromeCode/MxPage/blob/main/docs/releases/v0.4.1.md)
+- [v0.4.2 release notes](https://github.com/MonochromeCode/MxPage/blob/main/docs/releases/v0.4.2.md): model discovery and EvoLink task reads retry timeouts up to five times without replaying paid submissions.
+- [v0.4.1 release notes](https://github.com/MonochromeCode/MxPage/blob/main/docs/releases/v0.4.1.md)
 - [Latest downloads](https://github.com/MonochromeCode/MxPage/releases/latest)
 - [V4 recovery](https://github.com/MonochromeCode/MxPage/blob/main/docs/workflow-v4-reliability.md)
 - [Translation](https://github.com/MonochromeCode/MxPage/blob/main/docs/translation-workflow.md)

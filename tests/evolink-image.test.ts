@@ -51,6 +51,21 @@ test("poll disconnect retains ID; resume only GETs, even with input references",
   assert.ok(result.url); assert.equal(posts, 1);
 });
 
+test("transient query timeouts retry the original task ID without sending a second POST", async () => {
+  const requests: string[] = [];
+  let reads = 0;
+  const result = await generateEvoLinkImage({ model, prompt: "generate" }, async (url, init) => {
+    requests.push(`${init.method} ${url}`);
+    if (init.method === "POST") return json({ id: task.id });
+    if (++reads === 1) throw new DOMException("Request timed out", "TimeoutError");
+    if (reads === 2) return json({ error: "gateway timeout" }, 504);
+    return done();
+  });
+  assert.ok(result.url);
+  assert.equal(requests.filter(value => value.startsWith("POST ")).length, 1);
+  assert.deepEqual(requests.slice(1), Array(3).fill(`GET https://api.evolink.ai/v1/tasks/${task.id}`));
+});
+
 test("failed, empty, mismatched and unavailable tasks never cause another POST", async () => {
   for (const response of [json({ id: task.id, status: "failed" }), json({ id: task.id, status: "completed", results: [] }), json({ id: "wrong", status: "completed", results: ["https://result.test/a.png"] }), json({ id: task.id, status: "unknown" }), json({ error: "missing" }, 404)]) {
     let count = 0;
@@ -62,7 +77,7 @@ test("failed, empty, mismatched and unavailable tasks never cause another POST",
 });
 
 test("submission failures have one attempt and persistence failure stops before polling", async () => {
-  for (const status of [401, 404, 405, 429, 500]) {
+  for (const status of [401, 404, 405, 429, 500, 504]) {
     let count = 0;
     await assert.rejects(generateEvoLinkImage({ model, prompt: "generate" }, async (_url, init) => {
       assert.equal(init.method, "POST"); count++; return json({ error: "unavailable" }, status);

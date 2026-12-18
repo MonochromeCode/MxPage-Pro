@@ -161,9 +161,9 @@ async function replaceProviderModels(
   });
 }
 
-export async function testProviderConnection(input: ProviderConnectionInput) {
+export async function testProviderConnection(input: ProviderConnectionInput, signal?: AbortSignal) {
   const adapter = new OpenAICompatibleAdapter(resolveEffectiveBaseUrl(input.baseUrl), input.apiKey);
-  return adapter.testConnection();
+  return adapter.testConnection(signal);
 }
 
 export async function resolveProviderConnectionInput(
@@ -192,10 +192,10 @@ export async function resolveProviderConnectionInput(
   };
 }
 
-export async function discoverProviderModels(input: ProviderConnectionInput) {
+export async function discoverProviderModels(input: ProviderConnectionInput, signal?: AbortSignal) {
   const baseUrl = resolveEffectiveBaseUrl(input.baseUrl);
   const adapter = new OpenAICompatibleAdapter(baseUrl, input.apiKey);
-  const models = await adapter.listModels();
+  const models = await adapter.listModels(signal);
   const normalized = enrichModelEndpointSupport(withCloseAiImageCatalog(baseUrl, normalizeDetectedModels(models))).map(model => {
     const contract = resolveImageProtocol(baseUrl) === "evolink_tasks" ? evoLinkImageContract(model.modelId) : undefined;
     if (!contract) return model;

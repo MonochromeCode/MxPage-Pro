@@ -31,7 +31,7 @@ New V5.4 tasks use an image model to generate text and visuals together, without
 
 ## Create a Xiaohongshu post
 
-The **Xiaohongshu** new-post page suggests an editable topic. Pick another topic or open your last project from the same page. Verified source notes start empty, and you can add facts from completed product projects while retaining their sources. Add up to four reference images and specify card count, style, audience, tone or language. Generation starts when you click the generate button.
+The **Xiaohongshu** new-post page suggests an editable topic inspired by published Xiaohongshu trends. Pick another topic or open your last project from the same page. Verified source notes start empty, and you can add facts from completed product projects while retaining their sources. Add up to four reference images and specify card count, style, audience, tone or language. Generation starts when you click the generate button.
 
 The result page offers copy and image downloads, flags missing or mismatched sources, and shows up to three similar matches from the last 100 posts. It also reminds you to label AI-generated artwork when publishing.
 

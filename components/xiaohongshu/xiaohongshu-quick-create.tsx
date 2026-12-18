@@ -40,12 +40,12 @@ async function data(response: Response) { const body = await response.json(); if
 const post = (url: string, body: unknown = {}) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(data);
 
 const topicIdeas = [
-  { goal: "清单分享", brief: "写一篇给租房新手的小玄关收纳清单，按钥匙、鞋和随身包分类，给出不打孔的做法。自然分享口吻，5 张图。" },
-  { goal: "步骤教程", brief: "写一篇桌面理线教程，从区分常用线和备用线开始，讲清固定位置和给插头留出空间。用 5 张简洁图解。" },
-  { goal: "步骤教程", brief: "写一篇小衣柜换季整理指南，讲清筛选、分类、归位和给常穿衣服留空间的顺序。自然语气，5 张竖图。" },
-  { goal: "清单分享", brief: "写一篇周末短途出门的轻装清单，按随身物、换洗衣物和天气备选分类。用 5 张图呈现，避免虚构个人经历。" },
-  { goal: "问题解答", brief: "写一篇窄厨房台面整理指南，按备菜、清洗、随手取用划分位置，给出能按自己厨房调整的做法。用 5 张图。" },
-  { goal: "清单分享", brief: "写一篇买菜前的冰箱盘点清单，讲清先查已有食材、写采购清单、把需要优先使用的食材放在容易看到的位置。用 5 张图。" },
+  { id: "daily-dinner", trend: "纯过日子", goal: "清单分享", brief: "写一篇「纯过日子：下班回家，一人晚饭怎么少洗碗」。提供三种可替换的搭配，按备菜、烹饪和收拾拆成 5 张图。语气像和朋友分享，不写成亲测。" },
+  { id: "slow-weekend", trend: "纯过日子", goal: "清单分享", brief: "写一篇「纯过日子：周末留半天逛公园」。给出散步、观察植物、拍照和休息的可选安排，用 5 张图做成清单，不编造地点或亲身经历。" },
+  { id: "urban-layers", trend: "舒适 × 功能", goal: "选购对比", brief: "写一篇「下班直接散步，通勤衣服怎么分层」。比较轻外套、薄针织和可折叠雨衣各自适合的场景，用 5 张图讲清取舍，不编造品牌、价格或性能。" },
+  { id: "trip-outfit", trend: "OOTS 旅行穿搭", goal: "步骤教程", brief: "写一篇「旅行穿搭：按目的地取一套配色」。用老街砖墙、海边和公园三种场景举例，说明怎么用衣柜里已有的单品搭配。用 5 张图，不编造店铺或路线。" },
+  { id: "patchwork", trend: "拼布", goal: "步骤教程", brief: "写一篇「拼布入门：用两块旧布做一张杯垫」。按挑布、配色、拼接和收边组织 5 张示意图，提醒读者根据手边布料调整，不虚构使用体验。" },
+  { id: "new-chinese", trend: "新中式", goal: "清单分享", brief: "写一篇「日常新中式：只加一件单品的通勤搭配」。给出盘扣上衣、素色外搭或小配饰三种思路，展开如何用现有衣物搭配。用 5 张图，不编造品牌或价格。" },
 ];
 export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled }: { initialProjectId?: string; localPublisherEnabled: boolean }) {
   const router = useRouter();
@@ -72,29 +72,31 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const locked = useRef(false);
   const uploaded = useRef(0);
   const chooser = useRef<HTMLInputElement>(null);
-  const topicIndex = useRef<number>();
+  const [suggestedTrend, setSuggestedTrend] = useState("");
+  const topicId = useRef<string>();
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const canResume = run && !active && run.status !== "COMPLETED";
   const requiresRetryConsent = canResume ? needsRetryConsent(run.checkpoint) : false;
   const retryApproved = !!run && retryApprovedRunId === run.id;
   function suggestTopic() {
-    let previous = topicIndex.current;
+    let previous = topicId.current;
     try {
       const saved = sessionStorage.getItem("mxpage:last-xhs-topic");
-      if (previous === undefined && saved !== null) previous = Number(saved);
+      if (previous === undefined && saved !== null) previous = saved;
     } catch {}
-    const available = topicIdeas.map((_, index) => index).filter(index => index !== previous);
-    const index = available[Math.floor(Math.random() * available.length)];
-    topicIndex.current = index;
-    try { sessionStorage.setItem("mxpage:last-xhs-topic", String(index)); } catch {}
-    setBrief(topicIdeas[index].brief);
-    setContentGoal(topicIdeas[index].goal);
+    const available = topicIdeas.filter(topic => topic.id !== previous);
+    const topic = available[Math.floor(Math.random() * available.length)];
+    topicId.current = topic.id;
+    try { sessionStorage.setItem("mxpage:last-xhs-topic", topic.id); } catch {}
+    setBrief(topic.brief);
+    setContentGoal(topic.goal);
+    setSuggestedTrend(topic.trend);
   }
   useEffect(() => {
     if (initialProjectId) return;
     try { setRecentProjectId(localStorage.getItem("mxpage:last-xhs-project") || undefined); } catch {}
-    if (topicIndex.current === undefined) suggestTopic();
+    if (topicId.current === undefined) suggestTopic();
   }, [initialProjectId]);
   useEffect(() => { const urls = files.map(f=>URL.createObjectURL(f)); setPreviews(urls); return ()=>urls.forEach(URL.revokeObjectURL); }, [files]);
   useEffect(() => {
@@ -214,7 +216,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={suggestTopic}>换个选题</Button>
           </div>
         </div>
-        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} rows={6} placeholder="填写想创作的主题、风格和配图张数。"/>
+        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="填写想创作的主题、风格和配图张数。"/>
+        {suggestedTrend && <p className="text-xs text-muted-foreground">选题参考：{suggestedTrend} · 小红书公开趋势</p>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium">内容目的<select aria-label="内容目的" value={contentGoal} onChange={e=>setContentGoal(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>产品介绍</option><option>使用记录</option><option>步骤教程</option><option>选购对比</option><option>问题解答</option><option>清单分享</option></select></label>

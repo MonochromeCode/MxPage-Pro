@@ -22,3 +22,7 @@ export function isLocalXhsPublishRequest(host: string | null) {
     return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
   } catch { return false; }
 }
+
+export function isLocalXhsPublisherEnabled(runtime: string | undefined, loopback: string | undefined, webOptIn: string | undefined) {
+  return runtime === "desktop" || (loopback === "1" && webOptIn === "1");
+}

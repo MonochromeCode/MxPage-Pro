@@ -39,7 +39,10 @@ async function main() {
       if (!argument("--hostname", "-H")) args.push("--hostname", host);
     }
     // Next manages its own cache; never remove another running service's output.
-    const child = spawn(process.execPath, [path.join(cwd, "node_modules", "next", "dist", "bin", "next"), ...args], { cwd, stdio: "inherit", env: process.env, windowsHide: true });
+    const loopbackRuntime = ["127.0.0.1", "::1", "localhost"].includes(host) && ["dev", "start"].includes(command);
+    const child = spawn(process.execPath, [path.join(cwd, "node_modules", "next", "dist", "bin", "next"), ...args], {
+      cwd, stdio: "inherit", env: { ...process.env, MXPAGE_LOOPBACK_RUNTIME: loopbackRuntime ? "1" : "0" }, windowsHide: true,
+    });
     child.once("error", error => { console.error(error.message); guard.server.close(); process.exitCode = 1; });
     child.once("exit", code => { guard.server.close(); process.exitCode = code ?? 1; });
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => child.kill(signal));

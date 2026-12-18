@@ -6,6 +6,7 @@ import { chromium, type BrowserContext, type Locator, type Page } from "playwrig
 import { prisma } from "@/lib/db/prisma";
 import { visibleProjectsWhere } from "@/lib/services/project-visibility";
 import { env } from "@/lib/utils/env";
+import { canUseXhsPublisher } from "@/lib/services/xhs-publisher-access";
 import { buildXhsPublishBody, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 
 const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
@@ -103,7 +104,7 @@ export async function getXhsPublishState() {
   return { ...state, browserAttached: Boolean(runtime.preparedPage && !runtime.preparedPage.isClosed()) };
 }
 export async function prepareXhsPublish(input: { projectId: string; title: string; caption: string; hashtags: string[] }) {
-  if (env.APP_RUNTIME !== "desktop") throw new Error("小红书发布仅在本机桌面版可用。");
+  if (!canUseXhsPublisher()) throw new Error("当前运行方式未启用小红书发布。");
   if (runtime.busy) throw new Error("发布流程正在运行，请稍候。");
   runtime.busy = true;
   try {
@@ -135,7 +136,7 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
   } finally { runtime.busy = false; }
 }
 export async function submitXhsPublish(input: { projectId: string; contentHash: string; confirmed: boolean; verifiedNotPublished?: boolean }) {
-  if (env.APP_RUNTIME !== "desktop") throw new Error("小红书发布仅在本机桌面版可用。");
+  if (!canUseXhsPublisher()) throw new Error("当前运行方式未启用小红书发布。");
   if (runtime.busy) throw new Error("发布流程正在运行，请稍候。");
   runtime.busy = true;
   try {

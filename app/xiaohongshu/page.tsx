@@ -1,8 +1,9 @@
 import { XiaohongshuQuickCreate } from "@/components/xiaohongshu/xiaohongshu-quick-create";
-import { env } from "@/lib/utils/env";
+import { headers } from "next/headers";
+import { canAccessXhsPublisher } from "@/lib/services/xhs-publisher-access";
 
 export const dynamic = "force-dynamic";
 
 export default function XiaohongshuPage({ searchParams }: { searchParams: { project?: string } }) {
-  return <XiaohongshuQuickCreate initialProjectId={searchParams.project} localPublisherEnabled={env.APP_RUNTIME === "desktop"}/>;
+  return <XiaohongshuQuickCreate initialProjectId={searchParams.project} localPublisherEnabled={canAccessXhsPublisher(headers().get("host"))}/>;
 }

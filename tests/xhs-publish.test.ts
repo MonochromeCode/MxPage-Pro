@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildXhsPublishBody, isLocalXhsPublishRequest, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
+import { buildXhsPublishBody, isLocalXhsPublisherEnabled, isLocalXhsPublishRequest, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 
 test("published body puts hashtags after the caption and normalizes hash prefixes", () => {
   assert.equal(buildXhsPublishBody("  一段正文  ", ["#收纳", "生活", "##"]), "一段正文\n\n#收纳 #生活");
@@ -21,4 +21,12 @@ test("publisher accepts only loopback hosts", () => {
 test("a click with no confirmed result becomes uncertain and cannot be replayed automatically", () => {
   assert.equal(xhsPublishFailureStatus(false), "draft_ready");
   assert.equal(xhsPublishFailureStatus(true), "uncertain");
+});
+
+test("web publishing requires an explicit opt-in and a loopback-only server", () => {
+  assert.equal(isLocalXhsPublisherEnabled("desktop", undefined, undefined), true);
+  assert.equal(isLocalXhsPublisherEnabled("web", "1", "1"), true);
+  assert.equal(isLocalXhsPublisherEnabled("web", "1", undefined), false);
+  assert.equal(isLocalXhsPublisherEnabled("web", "0", "1"), false);
+  assert.equal(isLocalXhsPublisherEnabled("web", undefined, "1"), false);
 });

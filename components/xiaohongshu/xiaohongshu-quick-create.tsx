@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { XiaohongshuGallery, type XhsGallerySection } from "./xiaohongshu-gallery";
 import { imageDisplayProgress } from "@/lib/tasks/image-progress";
+import { v4ImageNeedsSingleRetry } from "@/lib/detail-runs/v4-image-recovery";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Paperclip, X } from "lucide-react";
@@ -76,8 +77,11 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const topicId = useRef<string>();
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
-  const canResume = run && !active && run.status !== "COMPLETED";
-  const requiresRetryConsent = canResume ? needsRetryConsent(run.checkpoint) : false;
+  const singleRetry = run && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status)
+    ? run.checkpoint.images.filter(image => v4ImageNeedsSingleRetry(image, run.checkpoint.requests?.[`GENERATE:${image.sectionId}`])) : [];
+  const requiresRetryConsent = run && !active && run.status !== "COMPLETED" ? needsRetryConsent(run.checkpoint) : false;
+  const onlySingleRetry = !!run && singleRetry.length > 0 && !requiresRetryConsent && singleRetry.length === run.checkpoint.images.filter(image => !image.assetId).length;
+  const canResume = run && !active && run.status !== "COMPLETED" && !onlySingleRetry;
   const retryApproved = !!run && retryApprovedRunId === run.id;
   function suggestTopic() {
     let previous = topicId.current;
@@ -250,9 +254,13 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
             重试结果未确认的请求，可能再次计费
           </label>
         </div>}
+        {singleRetry.length > 0 && <div className="space-y-2 text-sm">
+          <p>这些图片已用完整单重试机会，可以单张补生成，可能再次计费。</p>
+          {singleRetry.map(image => <Link key={image.sectionId} className="block underline" href={`/projects/${id}/editor?edit=${encodeURIComponent(image.sectionId)}`}>去补图：{image.title}</Link>)}
+        </div>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {run?.error && <p className="text-sm text-muted-foreground">{run.error}</p>}
+      {run?.error && !onlySingleRetry && <p className="text-sm text-muted-foreground">{run.error}</p>}
       {run?.status === "WAITING_INPUT" && <div className="space-y-3 rounded-2xl border p-5"><p className="font-medium">还需要一点信息</p>{run.checkpoint.questions?.map((q,i)=><p key={i} className="text-sm">{q.text}</p>)}<Textarea aria-label="补充信息" value={answer} onChange={e=>setAnswer(e.target.value)}/><div className="flex gap-2"><Button disabled={busy||!answer.trim()} onClick={()=>control("answers",{answer})}>回答并继续</Button>{!run.checkpoint.questions?.some(q=>q.blocking)&&<Button disabled={busy} variant="outline" onClick={()=>control("answers",{skip:true})}>按现有信息继续</Button>}<Link className="text-sm underline" href={`/projects/${id}/editor`}>补充图片</Link></div></div>}
       {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], generating)} runActive={generating}/>}
       {social && <div className="space-y-5 rounded-2xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={()=>copy(`${social.title}\n\n${social.caption}\n\n${tags}`)}>复制全部</Button></div><div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div><div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div><p className="text-sm text-muted-foreground">{tags}</p>{audit.length > 0 && <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">发布前核对</p><p className="mt-1 text-xs text-amber-900/80">这是本地编辑提示，不代表平台审核结果。</p><ul className="mt-2 list-disc space-y-1 pl-5">{audit.map((item, index) => <li key={`${item.kind}-${index}`}>{item.message}<span className="ml-1 text-xs text-amber-900/70">（{item.evidence}）</span></li>)}</ul></div>}</div>}

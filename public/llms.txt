@@ -142,6 +142,7 @@
 - Completed translation result pages stop polling and sync on focus; hidden pages pause requests and the idle global queue checks every 30 seconds. Covers prefer the first current selected result in section order, falling back to original assets without changing saved data.
 - Translation drafts stay on translation routes. IndexedDB saves files/checkpoints before upload; deterministic creation/upload keys make retries idempotent. Restored submissions check the existing batch before continuing. Local drafts exclude credentials and are removed after server acceptance.
 - Shared queue, stage/per-image timings, cost/stability charts, local profile and rolling 12-month usage heatmap.
+- The V4 task queue separates recoverable image results, uncertain requests awaiting authorization and missing images that require an explicit single-image regeneration. Saved replacements update visible progress without rewriting request history.
 - CNY cost display uses editable rates/conversion; distinguishes returned amounts, estimates and unpriced requests. Not a final provider bill.
 - Distribution: Windows x64 installer and ZIP, macOS Apple Silicon DMG and ZIP and self-hosted source. Native CI smoke-tests SQLite/Prisma/sharp and local routes, without paid model calls.
 - Desktop requires no separate Node installation; user data stays in OS user-data folders. No commercial signing/Apple notarization; macOS uses ad-hoc signing.

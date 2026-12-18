@@ -83,6 +83,7 @@ For source installs, the default database is prisma/dev.db and assets are stored
 - API usage and CNY cost are estimates; the model provider’s bill is authoritative. [Billing guide](docs/api-billing.md)
 - API keys are kept in the current browser configuration and supplied to the local service with each request. Product images and text needed for model calls are sent to the provider you choose. Local hosting does not mean offline inference.
 - Tasks save progress. Resume reuses saved results and continues unfinished work. A request with an uncertain outcome may already have been billed, so the app will not resend it automatically; you choose whether to retry. [Task queue](docs/global-task-queue.md) · [V4 recovery rules](docs/workflow-v4-reliability.md)
+- The V4 queue distinguishes recovering an existing image, authorizing a retry, and regenerating one missing image. Saving a replacement updates the overall progress.
 - Deleted projects go to the recycle bin. Backup recovery adds missing project data; it does not replace the database or import browser model keys and settings. [Data management](docs/data-management.md)
 
 ## Examples

@@ -30,7 +30,13 @@ function TaskItem({ item, onRemove, onNavigate }: { item: TaskQueueItem; onRemov
     <div className="space-y-1.5"><div className="flex justify-between gap-3 text-xs"><span>{item.total ? `${item.completed}/${item.total} ${item.unit}${item.failed ? ` · ${item.failed} ${item.unit}未完成` : ""}` : "准备中"}</span><span>{item.total ? `${percent}%` : ""}</span></div>
       <progress aria-label={`${item.title}进度`} className="block h-1.5 w-full accent-primary" value={item.total ? item.completed : undefined} max={item.total || 1} /></div>
     {item.error && <p className="line-clamp-3 text-xs leading-5 text-destructive" title={item.error}>{item.error}</p>}
-    {(!!item.pendingQuery || !!item.uncertain) && <p className="text-xs text-amber-700 dark:text-amber-400">{item.pendingQuery ? `${item.pendingQuery} 项可查询或下载已有结果，请进入任务恢复。` : ""}{item.uncertain ? `${item.uncertain} 项模型请求结果未确认，请先核对调用记录，再决定是否授权重新提交。` : ""}</p>}
+    {!!item.pendingQuery && <p className="text-xs text-amber-700 dark:text-amber-400">{item.pendingQuery} 项可以查询或下载原结果，无需重新生图。</p>}
+    {!!item.uncertain && <p className="text-xs text-amber-700 dark:text-amber-400">{item.uncertain} 项请求结果未确认。请先核对调用记录，再决定是否授权重试。</p>}
+    {!!item.singleRetry?.length && <div className="space-y-2 text-xs text-amber-700 dark:text-amber-400">
+      <p>{item.singleRetry.length} 张图片已用完整单重试机会。可以单张补生成，可能再次计费。</p>
+      {item.singleRetry.map(image => <Link key={image.href} href={image.href} onClick={onNavigate} className="block underline underline-offset-4">去补图：{image.title}</Link>)}
+    </div>}
+    {item.projectId && (!!item.uncertain || !!item.singleRetry?.length) && <Link href={`/monitor/usage?projectId=${encodeURIComponent(item.projectId)}`} onClick={onNavigate} className="block text-xs underline underline-offset-4">查看模型调用记录</Link>}
     <ImageTaskAction item={item}/>
     <Link href={item.href} onClick={onNavigate} className="inline-flex text-xs underline underline-offset-4">{item.status === "WAITING_PROMPTS" ? "预览并确认提示词" : item.status === "WAITING_INPUT" ? "补充信息 / 继续任务" : running ? "查看任务" : "查看结果 / 处理任务"}</Link>
   </article>;
@@ -79,8 +85,9 @@ export function TaskQueue() {
     tick();
     const timer = setInterval(tick, 2500);
     window.addEventListener("focus", sync);
+    window.addEventListener("mxpage:queue-refresh", sync);
     document.addEventListener("visibilitychange", sync);
-    return () => { mounted.current = false; clearInterval(timer); window.removeEventListener("focus", sync); document.removeEventListener("visibilitychange", sync); };
+    return () => { mounted.current = false; clearInterval(timer); window.removeEventListener("focus", sync); window.removeEventListener("mxpage:queue-refresh", sync); document.removeEventListener("visibilitychange", sync); };
   }, [refresh]);
   useEffect(() => { if (requests.revision) void refresh(); }, [requests.revision, refresh]);
 

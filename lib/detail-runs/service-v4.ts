@@ -30,6 +30,7 @@ import { customerFacingCopy, cleanCustomerDirection, confirmedAnswerCopyRules } 
 import { contentCoverageInstructions, contentCoverageSchema, contentPlacementSchema, prepareContentCoverage, prepareReadableCopy } from "./content-review-v4";
 import { workflowReferenceAssets } from "@/lib/utils/asset-purpose";
 import { claimRunLease, RunHalted, RUN_LEASE_MS } from "./run-lease";
+import { withSavedV4Images } from "./v4-image-recovery";
 import { isStructuredSchemaRejection, requestErrorMessage } from "@/lib/utils/request-error";
 import { networkErrorCode } from "@/lib/utils/network-error";
 import { incompleteSupplementalEstimates, missingFieldSchema, normalizeSupplementalQuestions, resolveSupplementalSubmission, supplementalInputInstructions, supplementalQuestionsFromFields, supplementalQuestionIssues, supplementalSuggestionsSchema, type StoredSupplementalQuestion } from "./supplemental-input";
@@ -122,7 +123,8 @@ export async function getV4DetailRun(projectId: string, runId?: string) {
   if (!run) return null;
   const checkpoint = run.checkpoint as unknown as V4Checkpoint;
   const selectedImages = checkpoint.workflowVersion === 4 ? await prisma.pageSection.findMany({ where: { projectId }, orderBy: { order: "asc" }, select: { id: true, currentImageAssetId: true } }) : [];
-  const selectedImagesReady = selectedImages.length === checkpoint.images?.length && selectedImages.every((section, index) => checkpoint.images[index]?.sectionId === section.id && !!section.currentImageAssetId);
+  const selectedIds = new Set(selectedImages.filter(section => section.currentImageAssetId).map(section => section.id));
+  const selectedImagesReady = selectedImages.length === checkpoint.images?.length && checkpoint.images.every(image => selectedIds.has(image.sectionId));
   const complete = generationComplete(checkpoint) && selectedImagesReady;
   // Old quality-check failures no longer block a fully generated set. Keep
   // historical reviews in the checkpoint; never label them as passed.
@@ -132,15 +134,20 @@ export async function getV4DetailRun(projectId: string, runId?: string) {
     run = await prisma.detailRun.findUniqueOrThrow({ where: { id: run.id } });
   }
   const safeCheckpoint = { ...checkpoint, ...(checkpoint.lastError ? { lastError: { ...checkpoint.lastError, message: requestErrorMessage({ message: checkpoint.lastError.message }) } } : {}) };
+  if (idle && checkpoint.workflowVersion === 4 && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status) && checkpoint.images?.some(image => !image.assetId)) {
+    const latest = !runId || (await prisma.detailRun.findFirst({ where: { projectId }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id === run.id;
+    if (latest) safeCheckpoint.images = withSavedV4Images(checkpoint.images, selectedImages);
+  }
+  const displayComplete = run.status === "COMPLETED" || (checkpoint.workflowVersion === 4 && idle && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status) && selectedImagesReady && generationComplete(safeCheckpoint));
   const resolvedReviewError = checkpoint.workflowVersion === 4 && ["IMAGE_REVIEW", "SET_REVIEW"].includes(checkpoint.lastError?.stage || "");
-  if (resolvedReviewError || run.status === "COMPLETED") safeCheckpoint.lastError = undefined;
+  if (resolvedReviewError || displayComplete) safeCheckpoint.lastError = undefined;
   if (run.status === "WAITING_INPUT" && checkpoint.workflowVersion === 4) {
     // Recheck saved candidates locally: a corrected validator must not leave an
     // old diagnostic blocking usable answers or require another paid request.
     const requiredFields = [...new Set([...(checkpoint.plan?.missingFields || []).map(field => field.field), ...incompleteSupplementalEstimates(checkpoint.confirmedSupplementalAnswers).flatMap(answer => answer.fields)])];
     safeCheckpoint.supplementalQuestionIssue = supplementalQuestionIssues(normalizeSupplementalQuestions(checkpoint.questions), requiredFields) || undefined;
   }
-  return { id: run.id, projectId, status: run.status, stage: run.stage, input: run.input, checkpoint: json(safeCheckpoint), error: !resolvedReviewError && run.error ? requestErrorMessage({ message: run.error }) : null, createdAt: run.createdAt, updatedAt: run.updatedAt, draining: run.status === "CANCELED" && !!run.leaseToken && !!run.leaseUntil && run.leaseUntil.getTime() > Date.now() };
+  return { id: run.id, projectId, status: displayComplete ? "COMPLETED" : run.status, stage: displayComplete ? "图片生成已完成" : run.stage, input: run.input, checkpoint: json(safeCheckpoint), error: !displayComplete && !resolvedReviewError && run.error ? requestErrorMessage({ message: run.error }) : null, createdAt: run.createdAt, updatedAt: run.updatedAt, draining: run.status === "CANCELED" && !!run.leaseToken && !!run.leaseUntil && run.leaseUntil.getTime() > Date.now() };
 }
 
 export async function createV4DetailRun(projectId: string, raw: unknown, credentials: RequestProviderCredentials) {

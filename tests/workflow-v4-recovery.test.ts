@@ -1392,6 +1392,28 @@ test("changing the selected image preserves generation completion without anothe
   assert.equal(calls.length, total);
 });
 
+test("a missing V4 image saved outside the run clears the visible failure and preserves the request ledger", async () => {
+  const fixture = await seed({ generated: [0, 1, 2, 3, 4, 5], status: "PARTIAL", stage: "GENERATE" });
+  const image = fixture.checkpoint.images[6];
+  image.state = "uncertain";
+  image.correctionCount = 1;
+  const key = `GENERATE:${image.sectionId}`;
+  fixture.checkpoint.requests = { ...fixture.checkpoint.requests, [key]: { state: "uncertain", requestId: "previous-request" } };
+  await saveCheckpoint(fixture.runId, fixture.checkpoint);
+  await db.detailRun.update({ where: { id: fixture.runId }, data: { error: "Result unavailable" } });
+  assert.equal((await service.getV4DetailRun(fixture.projectId, fixture.runId))?.status, "PARTIAL");
+
+  const replacement = await storage.saveGeneratedImage({ projectId: fixture.projectId, sectionId: image.sectionId, prompt: "Manual replacement", source: { b64Json: png.toString("base64") } });
+  await db.pageSection.update({ where: { id: image.sectionId }, data: { currentImageAssetId: replacement.id } });
+  const visible = await service.getV4DetailRun(fixture.projectId, fixture.runId);
+  assert.equal(visible?.status, "COMPLETED");
+  assert.equal(visible?.error, null);
+  assert.equal(cpOf(visible!).images[6].assetId, replacement.id);
+  const stored = await db.detailRun.findUniqueOrThrow({ where: { id: fixture.runId } });
+  assert.equal(cpOf(stored).requests?.[key]?.state, "uncertain");
+  assert.equal(calls.length, 0);
+});
+
 test("historical V4 completion without a set review remains complete", async () => {
   const fixture = await seed({ generated: [0, 1, 2, 3, 4, 5, 6], checked: true, status: "COMPLETED", stage: "SET_REVIEW" });
   fixture.checkpoint.lastError = { stage: "SET_REVIEW", code: "TIMEOUT", message: "Old request timed out", retryable: true };

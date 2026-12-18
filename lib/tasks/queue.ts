@@ -1,6 +1,7 @@
 import type { DetailRun, GenerationTask } from "@prisma/client";
 import { projectTaskDuration, type TaskDuration } from "./timing";
 import { legacyBatchMismatch } from "@/lib/detail-runs/v5/flow";
+import { canRecoverImage, v4ImageNeedsSingleRetry, withSavedV4Images } from "@/lib/detail-runs/v4-image-recovery";
 
 export type QueueKind = "detail" | "translation" | "xhs" | "image" | "analysis" | "export" | "batch";
 export type TaskQueueItem = Partial<TaskDuration> & {
@@ -9,6 +10,7 @@ export type TaskQueueItem = Partial<TaskDuration> & {
   projectId?: string; createdAt: string; updatedAt: string;
   completed: number; total: number; failed: number; unit: string; error?: string;
   pendingQuery?: number; uncertain?: number; canQueryImage?: boolean; imageUrl?: string;
+  singleRetry?: { title: string; href: string }[];
 };
 export const queueKindLabels: Record<QueueKind, string> = { detail: "详情页", translation: "翻译", xhs: "小红书", image: "图片处理", analysis: "分析规划", export: "导出", batch: "批量创作" };
 export const taskIsRunning = (item: Pick<TaskQueueItem, "status">) => ["PENDING", "RUNNING"].includes(item.status);
@@ -21,10 +23,20 @@ const list = (value: unknown): Record<string, any>[] => Array.isArray(value) ? v
 const count = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
 type ProjectName = { project: { name: string; platform: string } };
 export type QueueTaskRow = GenerationTask & ProjectName;
-export type QueueRunRow = DetailRun & ProjectName;
+export type QueueRunRow = DetailRun & {
+  project: ProjectName["project"] & { sections?: { id: string; currentImageAssetId: string | null }[]; detailRuns?: { id: string }[] };
+};
+
+function runImages(run: QueueRunRow, now: number) {
+  const cp = record(run.checkpoint), images = list(cp.images) as { sectionId: string; title?: string; assetId?: string; state?: string; correctionCount?: number }[];
+  const idle = !run.leaseToken || !run.leaseUntil || run.leaseUntil.getTime() <= now;
+  return cp.workflowVersion === 4 && idle && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status)
+    && run.project.detailRuns?.[0]?.id === run.id && run.project.sections
+    ? withSavedV4Images(images, run.project.sections) : images;
+}
 
 function hasCompletedImages(run: QueueRunRow, now: number) {
-  const cp = record(run.checkpoint), images = list(cp.images), planned = list(record(cp.plan).sections);
+  const cp = record(run.checkpoint), images = runImages(run, now), planned = list(record(cp.plan).sections);
   const idle = !run.leaseToken || !run.leaseUntil || run.leaseUntil.getTime() <= now;
   return cp.workflowVersion === 4 && idle && ["COMPLETED", "PARTIAL", "FAILED", "INTERRUPTED", "RUNNING", "PENDING"].includes(run.status)
     && images.length > 0 && (!planned.length || planned.length === images.length) && images.every(image => image.assetId);
@@ -43,24 +55,28 @@ export function buildTaskQueue(tasks: QueueTaskRow[], runs: QueueRunRow[], now =
   const items: TaskQueueItem[] = [];
   for (const run of runs) {
     if (childRunIds.has(run.id) || (run.idempotencyKey.startsWith("batch:") && parentIds.has(run.idempotencyKey.slice(6)))) continue;
-    const input = record(run.input), cp = record(run.checkpoint), images = list(cp.images);
+    const input = record(run.input), cp = record(run.checkpoint), images = runImages(run, now);
     const kind: QueueKind = input.mode === "xhs" ? "xhs" : input.mode === "translate" ? "translation" : ["edit", "regenerate"].includes(input.mode) ? "image" : "detail";
     const complete = hasCompletedImages(run, now);
     const interrupted = !complete && taskIsRunning(run) && (!run.leaseUntil || run.leaseUntil.getTime() < now);
-    const requests = complete ? [] : Object.entries(record(cp.requests)).filter(([key]) => ![4,5].includes(cp.workflowVersion) || (!key.startsWith("IMAGE_REVIEW") && !key.startsWith("SET_REVIEW") && (!key.startsWith("GENERATE:") || images.some(image => !image.assetId && key === `GENERATE:${image.sectionId}${cp.workflowVersion===5 ? `:${image.correctionCount || 0}` : ""}`)))).map(([, value]) => record(value));
-    const pendingQuery = requests.filter(r => r.state !== "completed" && r.state !== "succeeded" && (r.resultSource?.url || r.upstreamTask?.id && r.upstreamTask.status !== "failed")).length;
+    const requests = complete ? [] : Object.entries(record(cp.requests)).filter(([key]) => ![4,5].includes(cp.workflowVersion) || (!key.startsWith("IMAGE_REVIEW") && !key.startsWith("SET_REVIEW") && (!key.startsWith("GENERATE:") || images.some(image => !image.assetId && key === `GENERATE:${image.sectionId}${cp.workflowVersion===5 ? `:${image.correctionCount || 0}` : ""}`)))).map(([key, value]) => [key, record(value)] as const);
+    const pendingQuery = requests.filter(([, r]) => r.state !== "completed" && r.state !== "succeeded" && canRecoverImage(r)).length;
     const baseStatus = complete ? "COMPLETED" : interrupted ? "INTERRUPTED" : run.status;
     const localBatch = cp.workflowVersion === 5 && cp.renderMode === "image-model" && run.error === legacyBatchMismatch;
-    const uncertain = requests.filter(r => !(localBatch && r.error === legacyBatchMismatch) && (r.state === "uncertain" || r.state === "running" && !taskIsRunning({ status: baseStatus })) && !r.resultSource?.url && !r.upstreamTask?.id).length;
-    const status = !taskIsRunning({ status: baseStatus }) && !["COMPLETED", "CANCELED", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL","WAITING_IDENTITY","WAITING_STRATEGY","WAITING_DESIGN"].includes(baseStatus) ? pendingQuery ? "PENDING_QUERY" : uncertain ? "UNCERTAIN" : baseStatus : baseStatus;
+    const singleRetryImages = cp.workflowVersion === 4 && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(baseStatus)
+      ? images.filter(image => v4ImageNeedsSingleRetry(image, record(cp.requests)[`GENERATE:${image.sectionId}`])) : [];
+    const singleKeys = new Set(singleRetryImages.map(image => `GENERATE:${image.sectionId}`));
+    const singleRetry = singleRetryImages.map(image => ({ title: image.title || "未完成图片", href: `/projects/${run.projectId}/editor?edit=${encodeURIComponent(image.sectionId)}` }));
+    const uncertain = requests.filter(([key, r]) => !singleKeys.has(key) && !(localBatch && r.error === legacyBatchMismatch) && (r.state === "uncertain" || r.state === "running" && !taskIsRunning({ status: baseStatus })) && !canRecoverImage(r) && !r.upstreamTask?.id).length;
+    const status = !taskIsRunning({ status: baseStatus }) && !["COMPLETED", "CANCELED", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL","WAITING_IDENTITY","WAITING_STRATEGY","WAITING_DESIGN"].includes(baseStatus) ? pendingQuery ? "PENDING_QUERY" : uncertain ? "UNCERTAIN" : singleRetry.length ? "PARTIAL" : baseStatus : baseStatus;
     const total = images.length || (["edit", "regenerate"].includes(input.mode) ? 1 : count(input.heroCount) + count(input.detailCount));
     items.push({ id: `run:${run.id}`, sourceId: run.id, source: "run", kind, projectId: run.projectId, title: run.project.name,
       status, message: complete ? "图片生成已完成" : ["PENDING_QUERY", "UNCERTAIN"].includes(status) ? taskStatusLabels[status] : interrupted ? "执行已中断，已保存当前进度" : cp.workflowVersion === 4 && ["IMAGE_REVIEW", "SET_REVIEW"].includes(run.stage) ? "部分图片未完成，待补全" : stages[run.stage] || run.stage || taskStatusLabels[status],
       href: kind === "xhs" ? `/xiaohongshu?project=${run.projectId}` : `/projects/${run.projectId}/editor`,
       createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(),
       ...projectTaskDuration({ status, createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), timing: cp.taskTiming }, now),
-      completed: images.filter(image => image.assetId).length, total, pendingQuery, uncertain, failed: requests.filter(r => ["failed", "rejected"].includes(r.state) || r.upstreamTask?.status === "failed").length, unit: "张",
-      error: localBatch ? "分镜可按已保存的策划补齐，点击继续即可恢复。" : complete || cp.workflowVersion === 4 && ["IMAGE_REVIEW", "SET_REVIEW"].includes(record(cp.lastError).stage) ? undefined : run.error || record(cp.lastError).message || undefined });
+      completed: images.filter(image => image.assetId).length, total, pendingQuery, uncertain, singleRetry: singleRetry.length ? singleRetry : undefined, failed: requests.filter(([, r]) => ["failed", "rejected"].includes(r.state) || r.upstreamTask?.status === "failed").length, unit: "张",
+      error: localBatch ? "分镜可按已保存的策划补齐，点击继续即可恢复。" : complete || cp.workflowVersion === 4 && (["IMAGE_REVIEW", "SET_REVIEW"].includes(record(cp.lastError).stage) || singleRetry.length && !pendingQuery && !uncertain && record(cp.lastError).stage === "GENERATE") ? undefined : run.error || record(cp.lastError).message || undefined });
   }
   for (const task of tasks) {
     const input = record(task.inputPayload), output = record(task.outputPayload);

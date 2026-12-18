@@ -11,6 +11,46 @@ function run(extra: Partial<QueueRunRow> = {}): QueueRunRow {
   return { id: "run-1", projectId: "product", idempotencyKey: "new", status: "RUNNING", stage: "GENERATE", input: { workflowVersion: 4, mode: "create", heroCount: 1, detailCount: 2 }, checkpoint: { images: [{ assetId: "image-1", state: "generated" }, { state: "generating" }, { state: "pending" }] }, leaseToken: "private", leaseUntil: new Date(now.getTime() + 60_000), error: null, createdAt: now, updatedAt: now, project: { name: "测试商品", platform: "taobao" }, ...extra };
 }
 
+test("V4 separates queryable receipts, uncertain requests and exhausted single retries", () => {
+  const checkpoint = { workflowVersion: 4, images: [
+    { sectionId: "saved", assetId: "image" },
+    { sectionId: "query", state: "uncertain", correctionCount: 1 },
+    { sectionId: "retry", state: "uncertain", correctionCount: 0 },
+    { sectionId: "single", title: "缺少的图片", state: "uncertain", correctionCount: 1 },
+  ], requests: {
+    "GENERATE:query": { state: "uncertain", upstreamTask: { id: "receipt" } },
+    "GENERATE:retry": { state: "uncertain" },
+    "GENERATE:single": { state: "uncertain" },
+  } };
+  const [item] = buildTaskQueue([], [run({ status: "PARTIAL", leaseToken: null, checkpoint })], now.getTime());
+  assert.equal(item.status, "PENDING_QUERY");
+  assert.equal(item.pendingQuery, 1);
+  assert.equal(item.uncertain, 1);
+  assert.deepEqual(item.singleRetry, [{ title: "缺少的图片", href: "/projects/product/editor?edit=single" }]);
+});
+
+test("a saved single image clears V4 queue warnings only for the matching latest run", () => {
+  const checkpoint = { workflowVersion: 4, images: [
+    { sectionId: "saved", assetId: "image" },
+    { sectionId: "single", state: "uncertain", correctionCount: 1 },
+  ], requests: { "GENERATE:single": { state: "uncertain" } } };
+  const project = { ...run().project, detailRuns: [{ id: "run-1" }],
+    sections: [{ id: "single", currentImageAssetId: "new-image" }, { id: "saved", currentImageAssetId: "image" }] };
+  const partial = run({ status: "PARTIAL", leaseToken: null, checkpoint, project, error: "旧警告" });
+  const [completed] = buildTaskQueue([], [partial], now.getTime());
+  assert.equal(completed.status, "COMPLETED");
+  assert.equal(completed.completed, 2);
+  assert.equal(completed.error, undefined);
+  assert.equal(completed.singleRetry, undefined);
+  assert.equal(taskShouldShow(completed), false);
+  assert.equal(checkpoint.requests["GENERATE:single"].state, "uncertain");
+
+  const [historical] = buildTaskQueue([], [{ ...partial, project: { ...project, detailRuns: [{ id: "newer" }] } }], now.getTime());
+  assert.equal(historical.status, "PARTIAL");
+  assert.equal(historical.completed, 1);
+  assert.equal(historical.singleRetry?.length, 1);
+});
+
 test("all persisted work types appear with usable progress and project links", () => {
   const rows = buildTaskQueue([
     task({ id: "edit", taskType: "REGENERATE", status: "SUCCESS" }),

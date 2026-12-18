@@ -11,11 +11,11 @@ export function BrandConsole() {
     scopedWindow[printedFlag] = true;
 
     console.log(
-      "%cMxPage",
+      "%cMxPage-Pro",
       "font-size:22px;font-weight:800;color:#111827;line-height:1.8;",
     );
     console.log(
-      "%c灵矩绘境出品。把商品图变成详情页、小红书图文和可编辑商业视觉。",
+      "%c独立维护的 MxPage 分支。把商品图变成详情页、小红书图文和可编辑商业视觉。",
       "font-size:13px;color:#334155;line-height:1.8;",
     );
     console.log(
@@ -23,7 +23,7 @@ export function BrandConsole() {
       "font-size:12px;color:#64748b;line-height:1.8;",
     );
     console.log(
-      "%c项目地址：https://github.com/ziguishian/mxpage",
+      "%c项目地址：https://github.com/MonochromeCode/MxPage",
       "font-size:12px;color:#e11d48;line-height:1.8;",
     );
   }, []);

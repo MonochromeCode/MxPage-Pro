@@ -12,7 +12,7 @@ const links = [
   { href: "/settings/providers", title: "API 配置", icon: Settings2 },
   { href: "/monitor/usage", title: "API 监控", icon: ChartNoAxesCombined },
   { href: "/settings/appearance", title: "外观设置", icon: Palette },
-  { href: "/settings/about", title: "关于 MxPage", icon: Info },
+  { href: "/settings/about", title: "关于 MxPage-Pro", icon: Info },
 ];
 
 export function UserMenu({ compact = false }: { compact?: boolean }) {

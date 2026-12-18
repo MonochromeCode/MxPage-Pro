@@ -1,14 +1,14 @@
 {
-  "name": "mxpage",
+  "name": "mxpage-pro",
   "version": "0.4.1",
   "private": false,
-  "description": "MxPage AI e-commerce detail page generation and editing workspace",
-  "author": "灵矩绘境 · MxPage",
+  "description": "MxPage-Pro AI e-commerce image workspace, an independent MxPage fork",
+  "author": "MxPage-Pro contributors",
   "license": "MIT",
-  "homepage": "https://github.com/ziguishian/MxPage",
+  "homepage": "https://github.com/MonochromeCode/MxPage",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ziguishian/MxPage.git"
+    "url": "https://github.com/MonochromeCode/MxPage.git"
   },
   "engines": {
     "node": ">=24 <25"
@@ -84,7 +84,7 @@
   },
   "build": {
     "appId": "com.mxpage.app",
-    "productName": "MxPage",
+    "productName": "MxPage-Pro",
     "asar": false,
     "npmRebuild": false,
     "asarUnpack": [
@@ -138,7 +138,7 @@
           ]
         }
       ],
-      "artifactName": "MxPage-${version}-windows-${arch}.${ext}"
+      "artifactName": "MxPage-Pro-${version}-windows-${arch}.${ext}"
     },
     "mac": {
       "category": "public.app-category.graphics-design",
@@ -148,7 +148,7 @@
       "icon": "public/brand-icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "MxPage-${version}-macos-${arch}.${ext}"
+      "artifactName": "MxPage-Pro-${version}-macos-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,

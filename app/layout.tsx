@@ -16,12 +16,12 @@ import { productDescription, productTitle, publicSiteUrl } from "@/lib/seo";
 
 export const metadata: Metadata = {
   metadataBase: publicSiteUrl(),
-  title: { default: productTitle, template: "%s · MxPage" },
-  applicationName: "MxPage",
-  keywords: ["MxPage", "AI电商详情页", "商品主图生成", "图片翻译", "小红书图文", "AI product images", "self-hosted"],
-  authors: [{ name: "灵矩绘境", url: "https://github.com/ziguishian/MxPage" }],
+  title: { default: productTitle, template: "%s · MxPage-Pro" },
+  applicationName: "MxPage-Pro",
+  keywords: ["MxPage-Pro", "AI电商详情页", "商品主图生成", "图片翻译", "小红书图文", "AI product images", "self-hosted"],
+  authors: [{ name: "MxPage-Pro contributors", url: "https://github.com/MonochromeCode/MxPage" }],
   robots: { index: false, follow: false },
-  openGraph: { type: "website", locale: "zh_CN", siteName: "MxPage", title: productTitle, description: productDescription },
+  openGraph: { type: "website", locale: "zh_CN", siteName: "MxPage-Pro", title: productTitle, description: productDescription },
   twitter: { card: "summary", title: productTitle, description: productDescription },
   icons: {
     icon: "/favicon.ico",

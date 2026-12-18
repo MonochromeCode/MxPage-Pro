@@ -1,4 +1,5 @@
 # MxPage
+> MxPage-Pro is an independently maintained fork of the open-source MxPage project by 灵矩绘境. This repository is maintained at https://github.com/MonochromeCode/MxPage; the original project remains at https://github.com/ziguishian/MxPage. Product identity, repository and release packages are separate. Existing desktop data paths remain compatible.
 
 - Xiaohongshu quick creation accepts a content goal, voice and optional verified source notes. Users can select sourced facts from confirmed product projects; unknown or unverified fields are omitted and each imported fact retains its project and field source. Local post-generation checks compare model-listed claims with their exact source excerpts and recent notes (up to 100); similarity is an editorial hint, not a platform originality or moderation result. Detail-page content checklists expand when sections need information or partial coverage. Real visual acceptance still requires actual product images and user confirmation. See docs/project-optimization-review-2026-12-17.md.
 
@@ -85,7 +86,7 @@
 
 - Source storyboard recovery: enforce custom image totals and unique complete indices. `resume` with explicit `retryArtDirection: true` preserves the completed plan, replaces only failed art direction, and waits for prompt approval. No automatic paid retry; reject replacement after image dispatch or prompt approval.
 
-- Official repository: https://github.com/ziguishian/MxPage. Chinese guide: README.md; English guide: README.en.md. Downloads: https://github.com/ziguishian/MxPage/releases/latest. Source main may contain changes not yet packaged in a release.
+- MxPage-Pro repository: https://github.com/MonochromeCode/MxPage. Original MxPage by 灵矩绘境: https://github.com/ziguishian/MxPage. Chinese guide: README.md; English guide: README.en.md. MxPage-Pro downloads: https://github.com/MonochromeCode/MxPage/releases/latest.
 - What it does: turn product reference images and known facts into hero images, detail panels, translated product images and Xiaohongshu / RED posts; export images, ZIPs and stitched detail images.
 - Xiaohongshu: 1–8 portrait cards, five built-in layout prompt styles with per-task snapshots, and thumbnail/full-image gallery navigation. Explicit user style preferences take priority and existing tasks keep their saved prompts. The task page links to API call history and requires consent before retrying requests with uncertain outcomes.
 - New multi-card Xiaohongshu tasks use the first saved cover as a visual style reference for generation, resume, and inner-card repainting when the image model accepts references. Inner cards keep their own layouts, and original uploads remain the source for product appearance.
@@ -115,7 +116,7 @@
 - Image compatibility: per-model profiles select standard Images, native/proxied Gemini or documented EvoLink async contracts. EvoLink's official origin uses bundled GPT Image, Seedream, Nano Banana, Qwen Image and other family contracts; specialized MJ/layerize operations are rejected before dispatch. Undocumented EvoLink Gemini image IDs fail contract validation rather than guessing a proxy path or alias. Existing successful routes take priority; catalog refresh preserves compatibility caches. New snapshots freeze protocols and parameter contracts; old snapshots retain old routing. V4 and translation persist async task IDs and resume by GET only, never reposting known jobs. No paid image probes or business fallback. Automated protocol acceptance uses mocks; limited CloseAI and EvoLink live generation acceptance is recorded separately.
 
 
-- Canonical repository: https://github.com/ziguishian/MxPage
+- MxPage-Pro source repository: https://github.com/MonochromeCode/MxPage
 - Chinese keywords: AI 电商详情页、商品主图、详情页长图、批量图片翻译、小红书图文、本地部署。
 - Inputs: reference photos, supplied facts, platform, language, counts and confirmed supplemental answers.
 - Outputs: hero/detail images, per-image edits, version history, ZIP and stitched detail-page images.
@@ -148,25 +149,25 @@
 ## Documentation
 
 
-- [Chinese README](https://github.com/ziguishian/MxPage/blob/main/README.md)
-- [English README](https://github.com/ziguishian/MxPage/blob/main/README.en.md)
-- [AGENTS.md contributor instructions](https://github.com/ziguishian/MxPage/blob/main/AGENTS.md)
-- [v0.4.1 release](https://github.com/ziguishian/MxPage/blob/main/docs/releases/v0.4.1.md)
-- [Latest downloads](https://github.com/ziguishian/MxPage/releases/latest)
-- [V4 recovery](https://github.com/ziguishian/MxPage/blob/main/docs/workflow-v4-reliability.md)
-- [Translation](https://github.com/ziguishian/MxPage/blob/main/docs/translation-workflow.md)
-- [Billing](https://github.com/ziguishian/MxPage/blob/main/docs/api-billing.md)
-- [Task queue](https://github.com/ziguishian/MxPage/blob/main/docs/global-task-queue.md)
-- [Examples](https://github.com/ziguishian/MxPage/blob/main/docs/examples/README.md)
-- [Five-step desktop walkthrough and screenshots](https://github.com/ziguishian/MxPage/blob/main/docs/screenshots/README.md)
-- [Lamp project, seven outputs](https://github.com/ziguishian/MxPage/blob/main/docs/examples/v0.4.1/lamp/README.md)
-- [Configuration](https://github.com/ziguishian/MxPage/blob/main/.env.example)
-- [Native release workflow](https://github.com/ziguishian/MxPage/blob/main/.github/workflows/desktop-release.yml)
-- [MIT license](https://github.com/ziguishian/MxPage/blob/main/LICENSE)
+- [Chinese README](https://github.com/MonochromeCode/MxPage/blob/main/README.md)
+- [English README](https://github.com/MonochromeCode/MxPage/blob/main/README.en.md)
+- [AGENTS.md contributor instructions](https://github.com/MonochromeCode/MxPage/blob/main/AGENTS.md)
+- [v0.4.1 release](https://github.com/MonochromeCode/MxPage/blob/main/docs/releases/v0.4.1.md)
+- [Latest downloads](https://github.com/MonochromeCode/MxPage/releases/latest)
+- [V4 recovery](https://github.com/MonochromeCode/MxPage/blob/main/docs/workflow-v4-reliability.md)
+- [Translation](https://github.com/MonochromeCode/MxPage/blob/main/docs/translation-workflow.md)
+- [Billing](https://github.com/MonochromeCode/MxPage/blob/main/docs/api-billing.md)
+- [Task queue](https://github.com/MonochromeCode/MxPage/blob/main/docs/global-task-queue.md)
+- [Examples](https://github.com/MonochromeCode/MxPage/blob/main/docs/examples/README.md)
+- [Five-step desktop walkthrough and screenshots](https://github.com/MonochromeCode/MxPage/blob/main/docs/screenshots/README.md)
+- [Lamp project, seven outputs](https://github.com/MonochromeCode/MxPage/blob/main/docs/examples/v0.4.1/lamp/README.md)
+- [Configuration](https://github.com/MonochromeCode/MxPage/blob/main/.env.example)
+- [Native release workflow](https://github.com/MonochromeCode/MxPage/blob/main/.github/workflows/desktop-release.yml)
+- [MIT license](https://github.com/MonochromeCode/MxPage/blob/main/LICENSE)
 
 The v0.4.1 gallery contains four MxPage runs with three hero images and four detail panels each, plus four separate original image-model studies inspired by best-selling categories. The 45-second browser recording replays saved model responses from the lamp project and exercises the actual UI and export endpoints. Older examples remain in the gallery archive.
 
-This is the editable index. scripts/sync-public-docs.cjs copies it to public/llms.txt. Older design notes and root-level v0.2.0 screenshots are historical. NEXT_PUBLIC_SITE_URL supplies an optional public origin for brand metadata, not a marketing-site switch. All workspace routes, including /, remain noindex and outside the sitemap. Only static /llms.txt is crawlable when a public origin is configured. Repository discovery is based on the public README, linked guides and curated examples; llms.txt is supplementary and does not guarantee indexing or AI citations.
+This is the editable MxPage-Pro index. scripts/sync-public-docs.cjs copies it to public/llms.txt. Older design notes and root-level v0.2.0 screenshots are historical. NEXT_PUBLIC_SITE_URL supplies an optional public origin for brand metadata, not a marketing-site switch. All workspace routes, including /, remain noindex and outside the sitemap. Only static /llms.txt is crawlable when a public origin is configured. Repository discovery is based on the public README, linked guides and curated examples; llms.txt is supplementary and does not guarantee indexing or AI citations.
 
 Provider settings support separate saved providers for text, vision, image generation and image editing. Provider assignments and API keys are browser-local. The settings page shows key availability per provider and can save an existing provider’s browser key without calling a model.
 The model settings overview shows the saved provider, model and browser key status per task. Service cards have expandable model catalogs with capability labels. Task assignments save automatically, and missing-key actions open the corresponding service editor. Deletion requires confirmation and removes that provider’s model configuration and browser key. Single and bulk catalog checks use each provider’s own browser key.

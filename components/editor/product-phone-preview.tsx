@@ -99,7 +99,7 @@ function GenericProductPhonePreview({ name, platform, sections, progress, select
           <div ref={detailStart} className="bg-neutral-50 px-4 py-3 text-sm font-medium">商品详情</div>
           <div data-testid="phone-detail-images">{details.map(s => <button type="button" key={s.id} aria-label={`选择详情图：${s.title}`} aria-pressed={selected === s.id} onClick={() => onSelect(s.id)} className="relative block w-full border-0 p-0 text-left leading-none focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-500"><ProductImage section={s} progress={progress}/>{selected === s.id && <span aria-hidden="true" className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-neutral-500/70"/>}</button>)}</div>
           {!sections.length && <div className="flex min-h-64 items-center justify-center p-8 text-center text-sm text-neutral-500">生成的图片会逐张出现在这里</div>}
-          <p className="px-4 py-6 text-center text-[11px] text-neutral-400">已到底部 · MxPage 预览</p>
+          <p className="px-4 py-6 text-center text-[11px] text-neutral-400">已到底部 · MxPage-Pro 预览</p>
         </div>
         <div className="shrink-0 border-t border-neutral-200 bg-white px-3 pt-2">
           <div className="grid grid-cols-3 gap-2 text-xs">

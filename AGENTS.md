@@ -100,7 +100,8 @@ Read this file first when working on the repository. Product facts and links are
   `package.json` and the release-note filename. Include the Windows EXE, macOS DMG, both ZIPs and SHA256 sums.
 - Finish an active tag release before changing workflows on the default branch:
   a workflow mismatch can block Release creation with the Actions token.
-- The authoritative publishing repository is `https://github.com/ziguishian/MxPage`.
-  Check the target remote before pushing; this checkout may have other remotes.
+- This fork publishes from `https://github.com/MonochromeCode/MxPage`; the original
+  MxPage repository is `https://github.com/ziguishian/MxPage`. Check the target remote
+  before pushing; this checkout may have other remotes.
 
-Copyright © 2026 灵矩绘境 · MxPage. Source license: MIT.
+MxPage-Pro is an independently maintained fork of MxPage by 灵矩绘境. Source license: MIT.

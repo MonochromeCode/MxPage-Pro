@@ -10,7 +10,7 @@ import { UserMenu } from "@/components/layout/user-menu";
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { cn } from "@/lib/utils";
 
-const appName = "MxPage";
+const appName = "MxPage-Pro";
 const sidebarSizes = { min: 200, max: 320, initial: 240, step: 8 };
 const sidebarWidthKey = "mxpage:sidebar-width";
 

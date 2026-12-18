@@ -1,9 +1,10 @@
-# MxPage 中文文档
+# MxPage-Pro 中文说明
 
-MxPage 是可以本地运行的 AI 电商图片工作台。用商品照片生成主图和详情页，也可以翻译已有商品图或制作小红书图文。出图前能核对资料、修改逐页提示词，并先确认一张风格样图。
+MxPage-Pro 是基于灵矩绘境开源项目 MxPage 建立并独立维护的分支，面向商品主图和详情页制作、小红书图文生成及商品图片翻译。项目可在本机运行，也提供 Windows x64 和 Apple 芯片 Mac 桌面版本；模型推理使用用户配置的服务。
 
-- [项目介绍与快速上手](README.md)
-- [运行本分支源码](README.md#源码运行)
-- [操作视频与截图](docs/screenshots/README.md) · [生成案例](docs/examples/README.md)
-- [与原项目对比](README.md#与原项目对比) · [版本说明](docs/releases/v0.4.1.md)
+- [功能介绍与案例](README.md#能做什么)
+- [详情页五步流程](README.md#制作详情页) · [小红书创作](README.md#制作小红书图文) · [图片翻译](README.md#翻译已有商品图)
+- [源码运行](README.md#运行和配置) · [数据、隐私与恢复](README.md#费用隐私与任务恢复)
+- [操作视频与截图](docs/screenshots/README.md) · [全部案例](docs/examples/README.md)
+- [与原版 MxPage 的关系](README.md#与原版-mxpage)
 - [English](README.en.md)

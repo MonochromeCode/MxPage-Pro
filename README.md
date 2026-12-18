@@ -1,47 +1,55 @@
-# MxPage · AI 电商图片工作台
+# MxPage-Pro · AI 电商图片工作台
 
-用商品照片制作主图和详情页，批量翻译已有图片，或生成小红书图文。制作整套详情页时，先核对商品资料和逐页文案，再确认一张样图。样图满意后，继续生成其余页面。
+用商品照片制作电商主图和详情页、把已有商品图翻译成其他语言，或生成小红书图文。作品和任务保存在本机；AI 处理会使用你配置的模型服务。
 
-[源码运行](#源码运行) · [生成案例](#生成案例) · [45 秒操作视频](docs/screenshots/v0.4.1/walkthrough.mp4) · [English](README.en.md)
+[源码运行](#源码运行) · [生成案例](#生成案例) · [操作视频](docs/screenshots/v0.4.1/walkthrough.mp4) · [English](README.en.md)
 
-[![MxPage 从商品照片、逐页策划到整套主图与详情页](docs/mxpage-banner.webp)](docs/screenshots/README.md)
+[![MxPage-Pro 从商品照片、逐页策划到整套主图与详情页](docs/mxpage-banner.webp)](docs/screenshots/README.md)
 
-## 可以做什么
+## 能做什么
 
-| 入口 | 能得到什么 |
-| --- | --- |
-| 一键详情页 | 每套最多 10 张主图和 20 张详情图。可以只做其中一类，合计至少一张。支持单张修改、历史版本、分图 ZIP 和详情长图 |
-| 一键详情页 → 批量生成 | 按商品文件夹提交，每件商品独立保存作品和进度 |
-| 详情页翻译 | 上传单张图片、整套详情图或文件夹。每种目标语言独立保存，可对照原图和译图 |
-| 小红书图文 | 根据创作要求输出 1–8 张竖版配图，默认 5 张，附标题、正文和标签。排队与生成中的配图显示动态占位 |
+| 功能 | 适合的任务 | 主要结果 |
+| --- | --- | --- |
+| 商品主图与详情页 | 用商品原图和已知资料制作商品图片 | 每套可生成 0–10 张主图、0–20 张详情图，至少选择一张；支持逐张修改、历史版本、ZIP 和详情长图 |
+| 小红书图文 | 按创作要求制作一篇图文笔记 | 1–8 张竖版配图，默认 5 张；附标题、正文和标签，可选参考图、内容目的、账号口吻和已核实素材 |
+| 图片翻译 | 翻译单张商品图、整套图片或文件夹 | 支持多种目标语言，原图与译图对照，并按语言下载图片包或长图 |
+| 文件夹批量处理 | 批量生成商品图或翻译商品图片 | 各商品或语言分别保存进度和结果，任务中断后可继续未完成部分 |
 
-平台预设用于调整文案和画面。成品下载后由你发布。
+## 制作详情页
 
-小红书创作可选择内容目的和账号口吻，并补充已核实素材。也可逐条选用已确认商品作品中的事实；发布前会提示出处缺失、与素材不匹配或与近期笔记相似的内容。结果页提醒配图由 AI 生成，并提示按平台发布界面标识。相似度与事实提示仅用于本地编辑核对，不代表平台审核或原创判定。详情页发现内容缺资料时会自动展开内容清单。
+新建商品详情任务按五步推进：
 
-## 一套详情页怎么做
+1. **上传素材**：添加商品原图和已知规格，选择平台、图片语言及主图/详情图数量。
+2. **核对资料**：查看识别到的型号、数值和单位。可打开原图框选小字复读；资料有冲突时比较出处、手动填写或跳过。补充建议需要逐条采纳，未知内容不会自动变成已确认事实。也可选用自己的 Brave Search API Key 查询同型号参数；搜索只发送你填写的商品名称和（如有）完整型号，结果需确认后才会用于策划。资料缺漏时，页面会展开待补内容清单。
+3. **预览多视图和提示词**：必要时先确认商品角色卡，再检查每页画面方案与完整提示词。可以修改图上文案或提示词。
+4. **确认一张样图**：生成一张详情风格图；只有主图的任务则生成一张主图。对照原图检查商品外观、文字和风格，确认后才生成其余图片。
+5. **查看和导出**：在手机预览中浏览整套结果，可单张修改或下载，也可导出分图 ZIP 和详情长图。
 
-1. **上传素材**。加入商品照片和已知规格，选择平台、成稿语言和图片数量。
-2. **核对资料**。检查型号、数值和单位，补充已有依据的参数。小字模糊时，可以打开原图并框选重读。发现冲突时，可对照原文选值、手填或跳过。
-3. **预览分镜**。需要补齐多视图时，先核对商品角色卡。逐页检查画面和文案，可修改图上文字或编辑完整提示词。
-4. **确认样图**。先生成一张，和商品原图对照，检查外观、图中文字和风格。确认后再生成其余页面。
-5. **预览与导出**。在手机样机里看整套效果，可修改单张图，也可下载单图、分图 ZIP 或详情长图。
+新建 V5.4 任务由图像模型直接生成图文，不使用固定字号、坐标或本地文字覆盖。历史任务仍按创建时保存的工作流和提示词继续。样图确认用于放行后续生成，不代表系统自动验证了商品事实或成图质量；发布前请自行核对。
 
-[![台灯案例的上传、逐页策划、样图校对和手机预览](docs/screenshots/v0.4.1/preview.webp)](docs/screenshots/v0.4.1/walkthrough.mp4)
+[五步操作截图与视频](docs/screenshots/README.md) · [V5.4 详情页工作流](docs/detail-experience/five-step-workflow.md)
 
-[按步骤查看八张截图](docs/screenshots/README.md) · [V5 详情页工作流](docs/detail-experience/v5-workflow.md)
+## 制作小红书图文
 
-## 生成案例
+进入「小红书」并输入创作要求即可开始；最多可加 4 张参考图。可以指定张数、风格、人群、语气、语言、内容目的和账号口吻，也可以选择已完成且资料已确认的商品作品事实。引用的事实会保留来源，仍由你检查后用于本次创作。
 
-[![卧式吸尘器案例，包含整机、集尘盒、软管和地刷](docs/examples/canister-vacuum/preview.jpg)](docs/examples/canister-vacuum/README.md)
+生成后可复制标题、正文和标签，查看逐张配图并下载图片包。系统会在本地提示缺少出处、内容与素材不匹配的部分，并最多对照最近 100 篇笔记、展示 3 条相似提示，方便发布前检查。结果页也会提醒配图由 AI 生成，发布时按平台界面标识 AI 内容。这些提示不等于平台审核或原创度判定。成品由你下载并自行发布，应用不会代发到小红书账号。
 
-卧式吸尘器从一张原图生成了 4 张主图和 8 张详情图。[对照原图和 12 张成品](docs/examples/canister-vacuum/README.md) · [查看八屏详情长图](docs/examples/canister-vacuum/detail-long.jpg)
+[小红书创作说明](docs/xiaohongshu-one-click.md)
 
-[折臂台灯](docs/examples/v0.4.1/lamp/README.md) · [月牙斜挎包](docs/examples/v0.4.1/bag/README.md) · [头戴式耳机](docs/examples/v0.4.1/headphones/README.md) · [机械厨房计时器](docs/examples/v0.4.1/timer/README.md) · [全部案例与往期存档](docs/examples/README.md)
+## 翻译已有商品图
 
-## 源码运行
+进入「详情页翻译」，可上传一张图片、多张组成的一套，或选择文件夹并预览分组。可以从 10 种目标语言中一次选择多种；每种语言都直接从原图翻译并独立保存。结果页显示上传和逐图进度，支持原图对照、长页预览、ZIP 和长图导出。
 
-需要 Git、Node.js 24 和 npm。
+停止或中断后，继续操作会处理尚未开始的图片；结果未确认的请求不会自动重新发送，需要你明确选择重试。翻译文字和模糊小字仍应人工核对。
+
+[批量翻译说明](docs/translation-workflow.md)
+
+## 运行和配置
+
+### 从源码运行
+
+需要 Git、Node.js 24 和 npm：
 
 ```bash
 git clone https://github.com/MonochromeCode/MxPage.git
@@ -49,7 +57,7 @@ cd MxPage
 npm ci
 ```
 
-复制 `.env.example` 为 `.env`。Windows PowerShell 用 `Copy-Item .env.example .env`，macOS 和 Linux 用 `cp .env.example .env`。在 `.env` 中设置自己的 `APP_SECRET`，然后运行以下命令。
+复制 .env.example 为 .env，设置自己的 APP_SECRET，然后初始化并启动：
 
 ```bash
 npm run prisma:generate
@@ -58,48 +66,47 @@ npm run docs:sync
 npm run dev
 ```
 
-打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)，从左下角头像进入「API 配置」，填写模型服务地址和 API Key，探测模型目录后为文本、识图、生图和编辑选择默认模型。[服务兼容说明](docs/provider-compatibility.md) · [接口实测范围](docs/provider-live-acceptance.md)
+Windows PowerShell 复制配置文件可用 Copy-Item .env.example .env；macOS 或 Linux 可用 cp .env.example .env。打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)，从左下角头像进入「API 配置」，填写模型服务地址和 API Key，探测可用模型，并按文本、识图、生图和图片编辑用途设置模型。
 
-默认数据库路径是 `prisma/dev.db`，素材保存在 `storage/`。路径和部署选项见 [`.env.example`](.env.example)。
+[服务兼容说明](docs/provider-compatibility.md) · [已实测的接口范围](docs/provider-live-acceptance.md)
 
-## 与原项目对比
+### 桌面版和本地数据
 
-在资料核对页，缺失字段显示为“请填写字段名”，冲突项直接列出可采用的候选值。旧任务中的问句也会转换为简短提示。
+Windows x64 和 Apple 芯片 Mac 提供桌面安装包及压缩包，可从 [GitHub Releases](https://github.com/MonochromeCode/MxPage/releases/latest) 查看当前发布文件。桌面版不需要单独安装 Node.js。已有安装的数据继续使用 Windows 的 %APPDATA%/MxPage/ 或 macOS 的 ~/Library/Application Support/MxPage/ 目录。
 
-本仓库是灵矩绘境开发的 [MxPage](https://github.com/ziguishian/MxPage) 的分支。以下以[原项目提交 `9351bc2`](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4)为基准。该版本已有五步出图、提示词确认和样图预览。
+源码默认把数据库放在 prisma/dev.db，把素材放在 storage/；部署和路径选项见 [.env.example](.env.example)。设置中的「数据管理」支持本机备份、校验并预览恢复、回收站还原。备份不会自动上传到云端，请另存到其他磁盘。
 
-| 环节 | 本分支增加的操作 |
-| --- | --- |
-| 核对商品资料 | 逐条采用建议，框选原图复读，并排查看冲突值和出处。可用自己的 Brave Search API Key 查找同型号参数，确认后才用于策划 |
-| 逐页改稿与校样 | 在分镜里直接改图上文案，选择先校样的页面，放大对照原图，查看确认后还需生成的张数 |
-| 批量出图 | 按资料、提示词和样图的确认环节查看待办，可接着处理下一件商品 |
-| 模型配置与重试 | 按用途分配提供商及模型。小红书任务页可直接查看调用记录，并明确授权重试结果未确认的请求 |
+## 费用、隐私与任务恢复
 
-[商品资料识别实测与本地评估器](docs/detail-experience/five-step-workflow.md#商品资料识别实测) · [本分支更新记录](docs/releases/unreleased.md) · [v0.4.1 版本说明](docs/releases/v0.4.1.md)
+- API 用量和人民币费用是估算，实际费用以模型服务商账单为准。[计费说明](docs/api-billing.md)
+- API Key 保存在当前浏览器的配置中，请求时交给本地服务。调用模型需要的商品图片和文字会发送给你选定的服务商；本地部署不代表离线推理。
+- 任务会保存进度，恢复时复用已有结果并继续未完成部分。结果不确定的请求可能已经计费，系统不会自动重发；需要重试时由你明确操作。[任务队列](docs/global-task-queue.md) · [V4 恢复规则](docs/workflow-v4-reliability.md)
+- 删除作品会先移入回收站。备份与恢复只补回缺少的作品数据，不替换整库，也不导入浏览器中的模型密钥和设置。[数据管理说明](docs/data-management.md)
 
-## 常见问题
+## 生成案例
 
-- **调用费用怎么看？** 应用会显示 API 用量和人民币费用估算，实际费用以服务商账单为准。[计费说明](docs/api-billing.md)
-- **超时后怎么继续？** 在任务页查看调用记录。恢复会复用已保存的进度；有上游任务编号时继续查询。结果未确认的请求需要你明确授权才会重发。[任务队列](docs/global-task-queue.md) · [历史 V4 恢复规则](docs/workflow-v4-reliability.md)
-- **图片和密钥存在哪里？** 作品可以存本地。模型调用时，所需图片和描述会发给你配置的服务商。API Key 保存在当前浏览器，请求时提供给本地服务。桌面版的数据位于 Windows 的 `%APPDATA%/MxPage/` 或 Mac 的 `~/Library/Application Support/MxPage/`。[备份与恢复](docs/data-management.md)
+[![卧式吸尘器案例，包含整机、集尘盒、软管和地刷](docs/examples/canister-vacuum/preview.jpg)](docs/examples/canister-vacuum/README.md)
 
-## 开发与测试
+卧式吸尘器从一张原图生成了 4 张主图和 8 张详情图。[查看原图与成品](docs/examples/canister-vacuum/README.md) · [查看八屏详情长图](docs/examples/canister-vacuum/detail-long.jpg)
 
-项目使用 Next.js 14、React 18、TypeScript、Prisma/SQLite 和 Electron。开发前请读 [AGENTS.md](AGENTS.md)。
+[折臂台灯](docs/examples/v0.4.1/lamp/README.md) · [月牙斜挎包](docs/examples/v0.4.1/bag/README.md) · [头戴式耳机](docs/examples/v0.4.1/headphones/README.md) · [机械厨房计时器](docs/examples/v0.4.1/timer/README.md) · [全部案例](docs/examples/README.md)
+
+## 与原版 MxPage 的关系
+
+MxPage-Pro 是基于灵矩绘境开源项目 [MxPage](https://github.com/ziguishian/MxPage) 建立的独立分支，由 [MonochromeCode/MxPage](https://github.com/MonochromeCode/MxPage) 单独维护，使用独立的产品名称、代码仓库和发布文件。原版项目仍由灵矩绘境维护。本分支沿用原项目的基础能力，并持续单独改进资料核对、详情页策划、小红书创作和任务恢复；已有桌面用户数据目录保持兼容。
+
+[本分支更新记录](docs/releases/unreleased.md) · [原版基准说明](https://github.com/ziguishian/MxPage/tree/9351bc2d84b42442ad988038d1e94192c1db86a4)
+
+## 开发与反馈
+
+项目使用 Next.js 14、React 18、TypeScript、Prisma/SQLite 和 Electron。开发前请读 [AGENTS.md](AGENTS.md)。自动化测试使用隔离数据和模拟模型服务，不会替代真实商品样图的人工验收。商品识别可用本地评估器对比人工标注结果；示例数据为合成样本，不代表识别准确率。
 
 ```bash
-npm test                 # 隔离测试，不调用付费模型
-npm run test:detail      # 重点检查 V4 和 V5 工作流及恢复
+npm test
+npm run test:detail
 npm run lint
 ```
 
-桌面构建使用独立的 `.next-desktop`。Windows x64 ZIP 用 `npm run dist:green`，Apple 芯片 Mac 的 DMG 和 ZIP 用 `npm run dist:mac`。解包后用 `npm run smoke:desktop` 验证。
+评估器示例命令：node scripts/evaluate-product-analysis.cjs tests/fixtures/product-analysis-evaluation.example.json。该文件为合成样本，不代表识别准确率。Windows x64 桌面 ZIP 可用 npm run dist:green 构建；Apple 芯片 Mac 的 DMG 和 ZIP 使用 npm run dist:mac。解包后用 npm run smoke:desktop 检查本地启动。[浏览器回归说明](docs/browser-regression.md) · [文档索引](llms.txt)
 
-[批量翻译](docs/translation-workflow.md) · [浏览器回归](docs/browser-regression.md) · [文档索引](llms.txt)
-
-反馈请附版本、复现步骤与脱敏错误。源码使用 [MIT 许可](LICENSE)，商品素材及生成图片适用各自的素材权利与模型服务条款。
-
-## 后续计划
-
-- **参考详情页分析**。从截图或公开链接提取内容结构、卖点和视觉风格，辅助策划自己的商品详情页。
-- **提示词仓库**。收录电商摄影、品牌设计和海报排版提示词，支持浏览、搜索、复制和分享。
+源码使用 [MIT 许可](LICENSE)。商品素材及生成图片受各自素材权利和模型服务条款约束。反馈问题时请附版本、复现步骤和脱敏错误。

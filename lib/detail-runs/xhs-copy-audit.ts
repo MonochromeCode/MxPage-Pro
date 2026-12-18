@@ -1,11 +1,12 @@
 export type XhsCopyAuditIssue = {
-  kind: "experience" | "claim" | "metric" | "engagement" | "structure";
+  kind: "experience" | "claim" | "metric" | "engagement" | "structure" | "source";
   severity: "warning";
   message: string;
   evidence: string;
 };
 
-type SocialPostLike = { title?: string | null; caption?: string | null; hashtags?: string[] | null };
+export type XhsClaimCheck = { text: string; evidence: string; kind: "fact" | "experience" | "metric" | "comparison" };
+type SocialPostLike = { title?: string | null; caption?: string | null; hashtags?: string[] | null; claimChecks?: XhsClaimCheck[] | null };
 
 const experiencePattern = /(?:我(?:用|买|试|家里|家中)|亲测|实测|用了\s*[一二两三四五六七八九十\d]+\s*(?:天|周|个月|月)|朋友(?:都|也)|回购|复购)/i;
 const claimPattern = /(?:绝对|百分百|100\s*%|第一|顶级|最好|最强|无敌|闭眼入|零风险|根治|立刻见效|稳赚|爆款|全网首发)/i;
@@ -38,4 +39,35 @@ export function auditXhsPost(post: SocialPostLike): XhsCopyAuditIssue[] {
   if (new Set(normalizedTags).size !== normalizedTags.length) issues.push(issue("structure", "标签有重复项，建议合并后保留最相关的标签。", hashtags.join(" ")));
   if (hashtags.length > 8) issues.push(issue("structure", "标签超过当前规划上限，请删掉与主题关系较弱的标签。", String(hashtags.length) + " 个标签"));
   return issues;
+}
+
+function compactForMatch(value: string) {
+  return value.normalize("NFKC").toLocaleLowerCase().replace(/[\p{P}\p{S}\s]/gu, "");
+}
+
+/** Only an exact excerpt from user-entered material counts as a source match. */
+export function auditXhsClaimSources(post: SocialPostLike, sourceNotes: string) {
+  const copy = compactForMatch((post.title || "") + "\n" + (post.caption || ""));
+  const notes = compactForMatch(sourceNotes);
+  return (post.claimChecks || []).filter(check => check.text.trim()).map(check => {
+    const claim = compactForMatch(check.text);
+    const claimPresent = Boolean(claim && copy.includes(claim));
+    const evidence = compactForMatch(check.evidence || "");
+    const sourceMatched = Boolean(evidence && notes.includes(evidence));
+    return {
+      ...check,
+      status: sourceMatched && claimPresent ? "matched" as const : "needs_review" as const,
+      message: !claimPresent
+        ? "这条核对项与当前文案不一致，请重新检查。"
+        : sourceMatched
+          ? "素材栏找到对应原文，请确认原文适用于这句话。"
+          : "素材栏没有找到对应原文，请补充出处或核实后修改。",
+    };
+  });
+}
+
+export function xhsSourceNotesFromBrief(description: string | null | undefined) {
+  const match = String(description || "").match(/(?:^|\n)已核实素材：([\s\S]*?)(?=\n创作要求：|$)/u);
+  const value = match?.[1]?.trim() || "";
+  return /^(?:未补充|未提供|无)(?:[；;，,、。:：\s].*)?$/u.test(value) ? "" : value;
 }

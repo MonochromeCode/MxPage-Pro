@@ -40,7 +40,17 @@ export const planSchema = z.object({
     prompt: z.string().min(10).max(10000),
   })).min(1).max(TOTAL_IMAGE_MAX),
 });
-export const socialPostSchema = z.object({ title: z.string().min(1).max(200), caption: z.string().min(1).max(6000), hashtags: z.array(z.string().min(1).max(80)).min(3).max(8), language: z.enum(contentLanguageOptions) });
+export const socialPostSchema = z.object({
+  title: z.string().min(1).max(200),
+  caption: z.string().min(1).max(6000),
+  hashtags: z.array(z.string().min(1).max(80)).min(3).max(8),
+  language: z.enum(contentLanguageOptions),
+  claimChecks: z.array(z.object({
+    text: z.string().min(1).max(300),
+    evidence: z.string().max(500),
+    kind: z.enum(["fact", "experience", "metric", "comparison"]),
+  })).max(30).default([]),
+});
 export const xhsPlanSchema = planSchema.extend({ post: socialPostSchema });
 export type DetailPlan = z.infer<typeof planSchema> & { post?: z.infer<typeof socialPostSchema> };
 export type ImageProgress = {

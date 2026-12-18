@@ -11,9 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { fileToBase64Payload } from "@/lib/utils/base64-upload";
 import type { RunCheckpoint } from "@/lib/detail-runs/contracts";
 import type { V4Checkpoint } from "@/lib/detail-runs/service-v4";
-import { auditXhsPost } from "@/lib/detail-runs/xhs-copy-audit";
+import { auditXhsClaimSources, auditXhsPost, xhsSourceNotesFromBrief } from "@/lib/detail-runs/xhs-copy-audit";
 
-type Project = { id: string; name: string; description: string; modelSnapshot?: { socialPost?: { title: string; caption: string; hashtags: string[] } }; sections: XhsGallerySection[] };
+type Project = { id: string; name: string; description: string; modelSnapshot?: { socialPost?: { title: string; caption: string; hashtags: string[]; claimChecks?: { text: string; evidence: string; kind: "fact" | "experience" | "metric" | "comparison" }[] } }; sections: XhsGallerySection[] };
+type SimilarPost = { id: string; title: string; projectName: string; score: number; updatedAt?: string };
+type ReusableSource = { projectId: string; projectName: string; identity: string; facts: { id: string; label: string; value: string; sourceId: string }[] };
 type XiaohongshuCheckpoint = RunCheckpoint & Pick<V4Checkpoint, "requests" | "lastError" | "stage">;
 type Run = { id: string; status: string; stage: string; error?: string | null; draining?: boolean; checkpoint: XiaohongshuCheckpoint };
 const retryableTextStages = ["PLAN", "ART_DIRECTION", "INPUT_SUGGESTIONS"];
@@ -41,11 +43,16 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
   const [contentGoal, setContentGoal] = useState("产品介绍");
   const [voice, setVoice] = useState("自然分享");
   const [sourceNotes, setSourceNotes] = useState("");
+  const [reusableSources, setReusableSources] = useState<ReusableSource[]>([]);
+  const [selectedSourceFacts, setSelectedSourceFacts] = useState<Record<string, boolean>>({});
+  const [showReusableSources, setShowReusableSources] = useState(false);
+  const [loadingReusableSources, setLoadingReusableSources] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [id, setId] = useState(initialProjectId);
   const [project, setProject] = useState<Project | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  const [similarPosts, setSimilarPosts] = useState<SimilarPost[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -95,6 +102,31 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
       setRun(await post(`/api/projects/${projectId}/detail-runs`, { idempotencyKey: `xhs:${projectId}`, mode: "xhs" }));
     });
   }
+  async function loadReusableSources() {
+    setLoadingReusableSources(true);
+    try {
+      const sources = await fetch("/api/xiaohongshu/confirmed-facts").then(data);
+      setReusableSources(Array.isArray(sources) ? sources : []);
+      setShowReusableSources(true);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "读取已确认资料失败";
+      toast.error(message);
+    } finally { setLoadingReusableSources(false); }
+  }
+  function applyReusableFacts() {
+    const lines = reusableSources.flatMap(source => source.facts
+      .filter(fact => selectedSourceFacts[`${source.projectId}:${fact.id}`])
+      .map(fact => `- ${fact.label}：${fact.value}（来源作品：${source.projectName}；资料来源：${fact.sourceId}）`));
+    if (!lines.length) { toast.error("先选择要带入的资料"); return; }
+    const heading = "以下商品资料来自已确认的作品，仅用于本次创作；按需删改：";
+    if (lines.length > 10) { toast.error("一次最多带入 10 条，请减少勾选"); return; }
+    const next = [sourceNotes.trim(), heading, ...lines].filter(Boolean).join("\n");
+    if (next.length > 2000) { toast.error("素材合计超过 2000 字，请减少已选资料或删减原素材"); return; }
+    setSourceNotes(next);
+    setSelectedSourceFacts({});
+    setShowReusableSources(false);
+    toast.success(`已带入 ${lines.length} 条资料，请核对后生成`);
+  }
   async function control(action: string, body: unknown = {}) {
     if (!id || !run) return;
     await act(async ()=>{setRun(await post(`/api/projects/${id}/detail-runs/${run.id}/${action}`,body));});
@@ -109,6 +141,17 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
   const social = project?.modelSnapshot?.socialPost;
   const tags = social?.hashtags.map(t=>`#${t.replace(/^#+/,"")}`).join(" ") || "";
   const audit = social ? auditXhsPost(social) : [];
+  const savedSourceNotes = xhsSourceNotesFromBrief(project?.description);
+  const sourceChecks = social ? auditXhsClaimSources(social, savedSourceNotes) : [];
+  useEffect(() => {
+    if (!social) { setSimilarPosts([]); return; }
+    let cancelled = false;
+    fetch("/api/xiaohongshu/similarity", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId: id, title: social.title, caption: social.caption }) })
+      .then(data)
+      .then(result => { if (!cancelled) setSimilarPosts(Array.isArray(result) ? result : []); })
+      .catch(() => { if (!cancelled) setSimilarPosts([]); });
+    return () => { cancelled = true; };
+  }, [id, social?.title, social?.caption]);
   return <section className="mx-auto max-w-4xl space-y-7 py-6">
     <header><p className="text-sm text-muted-foreground">小红书创作</p><h1 className="mt-3 text-3xl font-semibold">说出想法，生成一篇完整图文</h1><p className="mt-3 text-muted-foreground">配图、标题、正文、标签，一次完成。</p></header>
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
@@ -119,6 +162,8 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
         <label className="space-y-2 text-sm font-medium">账号口吻<select aria-label="账号口吻" value={voice} onChange={e=>setVoice(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>自然分享</option><option>品牌说明</option><option>中性科普</option></select></label>
       </div>
       <label className="block space-y-2 text-sm font-medium">已核实素材（可选）<Textarea aria-label="已核实素材" value={sourceNotes} onChange={e=>setSourceNotes(e.target.value)} maxLength={2000} rows={3} placeholder="例如：官方说明书写明额定功率 800W；我没有亲自使用过，不写成亲测。"/><span className="block text-xs font-normal text-muted-foreground">只填写你愿意作为事实依据的内容；留空时不会自动补出体验或指标。</span></label>
+      <div className="space-y-3"><Button type="button" variant="outline" disabled={loadingReusableSources} onClick={loadReusableSources}>{loadingReusableSources ? "正在读取…" : "从已确认的商品作品选资料"}</Button>
+        {showReusableSources && <div className="space-y-3 rounded-xl border p-4"><p className="text-sm font-medium">选择要带入的事实</p>{reusableSources.length === 0 ? <p className="text-sm text-muted-foreground">还没有可复用的已确认商品资料。</p> : reusableSources.map(source=><fieldset key={source.projectId} className="space-y-2 border-t pt-3"><legend className="text-sm font-medium">{source.identity} · {source.projectName}</legend>{source.facts.map(fact=>{const key=`${source.projectId}:${fact.id}`;return <label key={key} className="flex items-start gap-2 text-sm font-normal"><input type="checkbox" checked={!!selectedSourceFacts[key]} onChange={e=>setSelectedSourceFacts(current=>({...current,[key]:e.target.checked}))}/><span>{fact.label}：{fact.value}<span className="block text-xs text-muted-foreground">来源：{fact.sourceId}</span></span></label>})}</fieldset>)}<div className="flex gap-2"><Button type="button" size="sm" onClick={applyReusableFacts} disabled={!Object.values(selectedSourceFacts).some(Boolean)}>带入素材并核对</Button><Button type="button" size="sm" variant="ghost" onClick={()=>setShowReusableSources(false)}>关闭</Button></div></div>}</div>
       <div className="flex flex-wrap items-center gap-3"><Button disabled={busy} variant="outline" onClick={()=>chooser.current?.click()}><Paperclip className="mr-2 h-4 w-4"/>添加参考图（可选）</Button><span className="text-xs text-muted-foreground">默认 5 张竖版图，可在要求中指定 1–8 张或页。</span></div>
       <p className="text-xs leading-6 text-muted-foreground">可以在要求中指定风格，也可以让系统按主题选。生成多张时，支持参考图的模型会先出封面，再用封面统一内页风格。</p>
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
@@ -149,7 +194,11 @@ export function XiaohongshuQuickCreate({ initialProjectId }: { initialProjectId?
       {run?.status === "WAITING_INPUT" && <div className="space-y-3 rounded-2xl border p-5"><p className="font-medium">还需要一点信息</p>{run.checkpoint.questions?.map((q,i)=><p key={i} className="text-sm">{q.text}</p>)}<Textarea aria-label="补充信息" value={answer} onChange={e=>setAnswer(e.target.value)}/><div className="flex gap-2"><Button disabled={busy||!answer.trim()} onClick={()=>control("answers",{answer})}>回答并继续</Button>{!run.checkpoint.questions?.some(q=>q.blocking)&&<Button disabled={busy} variant="outline" onClick={()=>control("answers",{skip:true})}>按现有信息继续</Button>}<Link className="text-sm underline" href={`/projects/${id}/editor`}>补充图片</Link></div></div>}
       {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], generating)} runActive={generating}/>}
       {social && <div className="space-y-5 rounded-2xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={()=>copy(`${social.title}\n\n${social.caption}\n\n${tags}`)}>复制全部</Button></div><div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div><div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div><p className="text-sm text-muted-foreground">{tags}</p>{audit.length > 0 && <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">发布前核对</p><p className="mt-1 text-xs text-amber-900/80">这是本地编辑提示，不代表平台审核结果。</p><ul className="mt-2 list-disc space-y-1 pl-5">{audit.map((item, index) => <li key={`${item.kind}-${index}`}>{item.message}<span className="ml-1 text-xs text-amber-900/70">（{item.evidence}）</span></li>)}</ul></div>}</div>}
-      <p className="text-xs text-muted-foreground">文案与图片由模型生成，发布前请核对事实、文字和画面。结果会保留在“我的作品”。</p>
+       {social && (sourceChecks.length > 0 || similarPosts.length > 0 || (social.claimChecks?.length ?? 0) === 0) && <div className="space-y-3 rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">素材出处与重复内容提示</p><p className="text-xs text-amber-900/80">本地编辑提示，不代表平台审核或原创度判定。</p>
+         {sourceChecks.length > 0 ? <div className="space-y-2">{sourceChecks.map((item,index)=><div key={item.text+index} className="rounded-lg bg-white/70 p-3"><p>文案：{item.text}</p><p className="mt-1 text-xs">素材原文：{item.evidence || "未提供"}</p><p className="mt-1 text-xs">{item.message}</p></div>)}</div> : (social.claimChecks?.length ?? 0) === 0 && <p className="text-xs">没有逐句出处记录。请对照已核实素材，检查文案中的事实、体验和数字。</p>}
+         {similarPosts.length > 0 && <div className="space-y-1 border-t border-amber-300/60 pt-3"><p className="font-medium">与近期笔记相似</p>{similarPosts.map(item=><p key={item.id} className="text-xs">{item.projectName} · {item.title} · 文本相似提示 {item.score}%</p>)}<p className="text-xs text-amber-900/80">可以围绕另一个真实问题补充新信息；相似度仅作提醒。</p></div>}
+       </div>}
+       <p className="text-xs text-muted-foreground">文案与图片由模型生成，发布前请核对事实、文字和画面。结果会保留在“我的作品”。</p>
     </>}
   </section>;
 }

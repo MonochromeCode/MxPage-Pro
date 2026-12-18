@@ -475,7 +475,7 @@ for (const [heroCount, detailCount] of [[3, 0], [0, 1], [0, 4], [1, 0]]) test(`s
 
 test("XHS freezes the requested single portrait card, saves post copy and resumes without resubmission", async () => {
   const project = await db.project.create({ data: { name: "XHS acceptance", description: "桌面整理，只生成1张图", platform: "xiaohongshu", style: "generic_clean" } });
-  const post = { title: "桌面留白", caption: "收好线材，归位文具，留出工作区。", hashtags: ["桌面整理", "生活", "收纳"], language: "zh-CN" };
+  const post = { title: "桌面留白", caption: "收好线材，归位文具，留出工作区。", hashtags: ["桌面整理", "生活", "收纳"], language: "zh-CN", claimChecks: [] };
   respond = async call => call.kind === "PLAN" ? completion({ ...plan(0, 1), contentCoverage: [], post }) : success(call);
   const input = { mode: "xhs", idempotencyKey: randomUUID(), quality: "low" };
   const run = await runtime.runWithProviderCredentials(credentials, () => service.createV4DetailRun(project.id, input, credentials));
@@ -494,7 +494,7 @@ test("XHS freezes the requested single portrait card, saves post copy and resume
   assert.equal(pack.brief, project.description);
   const planning = calls.find(call => call.kind === "PLAN")!;
   const direction = calls.find(call => call.kind === "ART_DIRECTION")!;
-  assert.match(JSON.stringify(planning.body), /XHS EDITORIAL PLANNING v1/);
+  assert.match(JSON.stringify(planning.body), /XHS EDITORIAL PLANNING v2/);
   assert.match(JSON.stringify(direction.body), /XHS VISUAL DIRECTOR v1/);
   assert.doesNotMatch(JSON.stringify(direction.body), /你是视觉分镜模型|完整买家信息/);
   assert.equal(direction.input.brief, project.description);

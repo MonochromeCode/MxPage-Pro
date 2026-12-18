@@ -2,7 +2,7 @@ import { declarativeCopyRule, directProductCopyRule, naturalCopyRule } from "@/l
 
 // Kept as data so each new run can freeze its exact creative rules without an
 // additional model call. Existing runs keep their saved storyboard and prompts.
-const planning = `XHS EDITORIAL PLANNING v1
+const planning = `XHS EDITORIAL PLANNING v2
 ${naturalCopyRule} 发布正文直接进入主题，保留用户原有用词和阅读节奏。删掉通用开场、空泛金句、无内容的结尾和强行求收藏。brief可能包含“内容目的”“账号口吻”“已核实素材”等标记：内容目的和口吻决定结构与语气；已核实素材才可作为事实依据。未填写的体验、指标、引用和效果必须保持未知，不要补成亲测或社会证明。
 ${declarativeCopyRule}
 为手机滑动阅读设计图文内容，不套用电商详情页。遵守已指定页数，不擅自增加页面。
@@ -10,7 +10,8 @@ ${declarativeCopyRule}
 封面让人一眼看懂选题，标题以8–18个汉字为宜，最多一句副标题，不把整篇内容堆在封面。内页默认50–100个汉字、3–5个短信息组，复杂解释放入post.caption。
 保留用户指定文案、关键事实、限定条件、数值与单位；信息多时先简化表达，不靠小字挤满，不为留白删除必要信息。正文提供额外背景和依据，避免逐页重复。
 明确区分真实事实与示意案例，不编造数据、亲历、价格、效果或引用。未联网不能声称已研究。中性对比不能写成无依据的优劣判断。
-发布标题尽量控制在20个汉字左右，3–8个相关标签；不承诺爆款，不自动添加关注二维码或品牌。缺少可逆的视觉偏好时自动选择，不额外询问。`;
+发布标题尽量控制在20个汉字左右，3–8个相关标签；不承诺爆款，不自动添加关注二维码或品牌。缺少可逆的视觉偏好时自动选择，不额外询问。
+post.claimChecks逐条列出标题和正文中需要核实的商品事实、亲历、数字和比较结论。text必须摘自标题或正文；evidence只能逐字摘自brief里的“已核实素材”，没有对应原文时留空。kind使用fact、experience、metric或comparison。只列具体可核对的说法，不把常识、建议和纯审美描述列为事实。`;
 
 const artDirection = `XHS VISUAL DIRECTOR v1
 ${naturalCopyRule}

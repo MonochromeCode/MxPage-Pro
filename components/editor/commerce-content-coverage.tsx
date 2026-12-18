@@ -12,8 +12,9 @@ export function CommerceContentCoverage({ plan }: { plan: unknown }) {
     && item.sectionIndexes.some(index => sections[index]?.kind === "DETAIL");
   const covered = coverage.filter(item => item.status === "covered" && placed(item)).length;
   const partial = coverage.filter(item => item.status === "partial" && placed(item)).length;
-  return <details className="rounded-2xl border bg-card text-card-foreground p-5">
-    <summary className="cursor-pointer font-medium">详情页内容清单 <span className="ml-2 text-sm font-normal text-muted-foreground">{covered}/{coverage.length} 类内容已完整安排{partial > 0 && ` · ${partial} 类部分已安排`}</span></summary>
+  const needsInput = coverage.filter(item => item.status === "needs_input").length;
+  return <details open={needsInput > 0 || partial > 0} className="rounded-2xl border bg-card text-card-foreground p-5">
+    <summary className="cursor-pointer font-medium">详情页内容清单 <span className="ml-2 text-sm font-normal text-muted-foreground">{covered}/{coverage.length} 类内容已完整安排{partial > 0 && ` · ${partial} 类部分已安排`}{needsInput > 0 && ` · ${needsInput} 类待补资料`}</span></summary>
     <p className="mt-3 text-sm text-muted-foreground">逐项说明内容放在哪张图，以及需要补充的资料。这里表示规划覆盖，实际图片仍需复核。</p>
     <div className="mt-3 overflow-x-auto">
       <table className="w-full text-left text-sm">

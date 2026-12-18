@@ -43,7 +43,7 @@ export function XhsSchedulePanel() {
       <ul className="space-y-2 text-sm">{jobs.map(job => <li className="rounded border p-3" key={job.id}>
         <p className="font-medium">{job.kind === "generate" ? "生成" : "发布"} · {job.label} · {statuses[job.status] || job.status}</p>
         <p>{new Date(job.dueAt).toLocaleString()}{job.message ? ` · ${job.message}` : ""}</p>
-        <div className="mt-1 flex gap-3">{job.projectId && (job.kind === "publish" || job.status === "started") && <Link className="underline" href={`/xiaohongshu?project=${encodeURIComponent(job.projectId)}`}>查看作品</Link>}
+        <div className="mt-1 flex gap-3">{job.projectId && <Link className="underline" href={`/xiaohongshu?project=${encodeURIComponent(job.projectId)}`}>查看作品</Link>}
         {job.status === "queued" && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => save(() => xhsScheduleRequest({ action: "cancel", id: job.id }))}>取消预约</Button>}</div>
       </li>)}</ul>
     </>}

@@ -48,24 +48,24 @@ export async function tickXhsSchedules(credentials: RequestProviderCredentials, 
   }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] });
   if (!job) return Boolean(missed.count || interrupted.count);
   const projectId = job.kind === "generate" ? `xhs-schedule-${job.id}` : job.projectId;
-  const claim = await prisma.xhsSchedule.updateMany({ where: { id: job.id, status: "queued" }, data: { status: "running", projectId } });
+  const claim = await prisma.xhsSchedule.updateMany({ where: { id: job.id, status: "queued" }, data: { status: "running" } });
   if (!claim.count) return Boolean(missed.count || interrupted.count);
   let status = "failed", message = "任务未完成。";
   try {
     if (!projectId) throw new Error("找不到预约作品。");
     if (job.kind === "generate") {
       const topics = await operations.fetchTrendTopics().catch(() => []);
-      const topic = await prisma.$transaction(async tx => {
+      await prisma.$transaction(async tx => {
         const recent = await tx.xhsSchedule.findMany({ where: { id: { not: job.id }, kind: "generate", topicId: { not: null } }, orderBy: { updatedAt: "desc" }, take: 60, select: { topicId: true } });
         const selected = pickTrendTopic(topics, recent.map(row => row.topicId));
         if (!selected) throw new Error("没有获取到在线选题，本次未生成。请重新安排。");
-        await tx.xhsSchedule.update({ where: { id: job.id }, data: { topicId: selected.id, label: selected.title } });
-        return selected;
+        const active = await tx.xhsSchedule.updateMany({ where: { id: job.id, status: "running" }, data: { projectId, topicId: selected.id, label: selected.title } });
+        if (!active.count) throw new Error("预约已结束，未启动生成。");
+        await tx.project.upsert({ where: { id: projectId }, update: {}, create: {
+          id: projectId, name: selected.title, platform: "xiaohongshu", style: "generic_clean",
+          description: `内容目的：问题解答\n账号口吻：自然分享\n已核实素材：未补充；不要虚构亲历、商品参数或引用。\n创作要求：${selected.brief}`,
+        } });
       });
-      await prisma.project.upsert({ where: { id: projectId }, update: {}, create: {
-        id: projectId, name: topic.title, platform: "xiaohongshu", style: "generic_clean",
-        description: `内容目的：问题解答\n账号口吻：自然分享\n已核实素材：未补充；不要虚构亲历、商品参数或引用。\n创作要求：${topic.brief}`,
-      } });
       await runWithProviderCredentials(credentials, () => operations.createDetailRun(projectId, { mode: "xhs", idempotencyKey: `xhs:${projectId}` }, credentials));
       status = "started"; message = "已启动生成，打开作品查看最新进度。";
     } else if (job.kind === "publish") {

@@ -57,8 +57,17 @@ test("local schedules select fresh topics, claim once, and never replay uncertai
   const offline = await scheduleGeneration({ dueAt: time });
   await prisma.xhsSchedule.update({ where: { id: offline.id }, data: { dueAt: due } });
   await tickXhsSchedules(credentials, { ...operations, fetchTrendTopics: async () => { throw new Error("offline"); } });
-  assert.equal((await prisma.xhsSchedule.findUniqueOrThrow({ where: { id: offline.id } })).status, "failed");
+  const offlineResult = await prisma.xhsSchedule.findUniqueOrThrow({ where: { id: offline.id } });
+  assert.equal(offlineResult.status, "failed");
+  assert.equal(offlineResult.projectId, null);
   assert.equal(await prisma.project.count({ where: { id: `xhs-schedule-${offline.id}` } }), 0);
   assert.deepEqual(calls.sort(), ["generate", "publish"]);
+  const partial = await scheduleGeneration({ dueAt: time });
+  await prisma.xhsSchedule.update({ where: { id: partial.id }, data: { dueAt: due } });
+  await tickXhsSchedules(credentials, { ...operations, createDetailRun: async () => { throw new Error("模型配置不可用"); } });
+  const partialResult = await prisma.xhsSchedule.findUniqueOrThrow({ where: { id: partial.id } });
+  assert.equal(partialResult.status, "failed");
+  assert.equal(partialResult.projectId, `xhs-schedule-${partial.id}`);
+  assert.equal(await prisma.project.count({ where: { id: partialResult.projectId } }), 1);
   await prisma.$disconnect();
 });

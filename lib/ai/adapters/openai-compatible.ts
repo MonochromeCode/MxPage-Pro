@@ -350,11 +350,21 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     monitor?: AiMonitorContext,
     options?: {
       singleAttempt?: boolean;
+      discoveryDeadline?: number;
     },
   ) {
+    const timeout = () => {
+      if (options?.discoveryDeadline === undefined) return timeoutMs;
+      const remaining = options.discoveryDeadline - Date.now();
+      if (remaining <= 0) throw new Error("Provider model discovery timed out after 30000ms");
+      return remaining;
+    };
+    const canFallback = (status: number, body: string) => options?.discoveryDeadline !== undefined
+      ? status === 404 || status === 405
+      : shouldRetryWithVersionedBase(status, body);
     const urls = this.buildRequestUrls(path);
     if (urls.length === 1 || options?.singleAttempt) {
-      const response = await this.fetchRaw(urls[0], init, undefined, timeoutMs, monitor);
+      const response = await this.fetchRaw(urls[0], init, undefined, timeout(), monitor);
       this.rememberCompatibleBaseUrl(urls[0], path, response);
       return response;
     }
@@ -379,7 +389,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           url,
           init,
           undefined,
-          timeoutMs,
+          timeout(),
           monitor,
           {
             ...options,
@@ -397,7 +407,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
 
         this.rememberCompatibleBaseUrl(url, path, response);
 
-        if (response.ok || !shouldRetryWithVersionedBase(response.status, response.body)) {
+        if (response.ok || !canFallback(response.status, response.body)) {
           break;
         }
       } catch (error) {
@@ -414,7 +424,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
 
     const finalResponse =
-      lastError && (!lastResponse || shouldRetryWithVersionedBase(lastResponse.status, lastResponse.body))
+      lastError && (!lastResponse || canFallback(lastResponse.status, lastResponse.body))
         ? {
             ok: false,
             status: 0,
@@ -460,7 +470,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           (lastError instanceof Error ? lastError.message : "Unknown request failure"),
     });
 
-    if (!lastResponse && lastError) {
+    if (lastError && (!lastResponse || options?.discoveryDeadline !== undefined)) {
       if ((lastError as Error)?.name === "AbortError") {
         throw new Error(`Provider request timed out after ${timeoutMs ?? 15000}ms: ${lastUrl}`);
       }
@@ -619,15 +629,18 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     // Read-only discovery may try another documented endpoint after 404/405.
     // Auth errors, timeouts and accepted responses never trigger a fallback.
     const discoveryTimeoutMs = 30_000;
+    const discoveryDeadline = Date.now() + discoveryTimeoutMs;
     const headers = { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01", "x-goog-api-key": this.apiKey };
     const init = { method: "GET", headers };
     const nativeUrl = `${normalizeOpenAiBaseUrl(this.baseUrl).replace(/\/v\d+(?:beta)?$/, "/v1beta")}/models`;
     const nativeOrigin = new URL(this.baseUrl).hostname === "generativelanguage.googleapis.com";
     let response = nativeOrigin
       ? await this.fetchRaw(nativeUrl, init, undefined, discoveryTimeoutMs)
-      : await this.requestRaw("/models", init, discoveryTimeoutMs);
+      : await this.requestRaw("/models", init, discoveryTimeoutMs, undefined, { discoveryDeadline });
     if (!nativeOrigin && [404, 405].includes(response.status)) {
-      response = await this.fetchRaw(nativeUrl, init, undefined, discoveryTimeoutMs);
+      const remaining = discoveryDeadline - Date.now();
+      if (remaining <= 0) throw new Error("Provider model discovery timed out after 30000ms");
+      response = await this.fetchRaw(nativeUrl, init, undefined, remaining);
     }
     if (!response.ok) throw Object.assign(new Error(`Provider model discovery failed (${response.status})`), {
       status: response.status,

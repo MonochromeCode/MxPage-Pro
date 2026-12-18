@@ -26,7 +26,15 @@ export async function GET(request: NextRequest) {
   try {
     const pending = await prisma.xhsSchedule.findMany({ where: { status: { in: ["queued", "running"] } }, orderBy: { dueAt: "asc" }, select: scheduleSelect });
     const recent = await prisma.xhsSchedule.findMany({ where: { status: { notIn: ["queued", "running"] } }, orderBy: { updatedAt: "desc" }, take: 40, select: scheduleSelect });
-    return ok([...pending, ...recent], { headers: { "Cache-Control": "no-store" } });
+    const jobs = [...pending, ...recent];
+    // Older jobs stored a planned project ID before creating a project.
+    const projectIds = jobs.flatMap(job => job.projectId ? [job.projectId] : []);
+    const existingIds = new Set(projectIds.length ? (await prisma.project.findMany({
+      where: { id: { in: projectIds } }, select: { id: true },
+    })).map(project => project.id) : []);
+    return ok(jobs.map(job => ({
+      ...job, projectId: job.projectId && existingIds.has(job.projectId) ? job.projectId : null,
+    })), { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return handleRouteError(error); }
 }
 

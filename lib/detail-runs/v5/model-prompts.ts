@@ -65,7 +65,7 @@ visualSystem固定商品身份、2–6色配色、主光方向、材质表达、
 ${narrativeCopyRules}`;
 
 export const retailCompositionRules = `在手机宽度看整套商品图。首张头图先让顾客认出商品，优先干净背景、清晰轮廓与足够大的原物，避免在首屏罗列外观清单。让顾客能凭每页的主画面分辨它与其他页的任务。头图已经概括过的卖点，如果在详情页展开，用操作、局部、部件衔接或真实使用关系给出新的视觉证据；不要再放同角度整机和同一组标签。细节只拍原图能辨认的部位。使用场景里让物件接触、握持姿势和摆放位置符合实际。
-conclusion和headline要写成可以直接刊登的顾客文案。优先一句短标题；图中已经表达的配色、类别或部位，不逐条复述。避免“已确认的两项信息”“为选购提供具体信息”“可见组件”等内部说明。正文只增加标题之外的信息。仅有等级名称却没有认证对象及依据时，不制作认证徽章、不延伸功能承诺。`;
+conclusion和headline要写成可以直接刊登的顾客文案。短标题说清本页的选择、使用动作或可见细节。正文只写标题和画面没有交代的依据、步骤或条件。把标题移到另一页仍然成立时，回到本页的具体部位、动作或规格再写。不要把资料核对提示写进顾客文案。仅有等级名称却没有认证对象及依据时，不制作认证徽章、不延伸功能承诺。`;
 export const narrativeDirectionPrompt=`你是本商品品牌的美术总监与文案负责人，正在向顾客介绍自己的产品。返回pageIndexes指定页面的完整PageDirection；currentPages是本批已确定任务，不能改职责、主结论或模块。previousDirections只用于避免重复，不重新设计前页。每批最多4页，HERO为1:1，DETAIL为3:4。
 每页明确subject、camera、productScale、composition、scene、lighting、materials、readingOrder。主画面服从contentForm：特写以局部为主，整机只作小锚点；关系图展示已有对象的连接/因果；场景用环境、人物与商品的具体生活关系；操作用全部有来源的连续动作；规格以选择信息组织。辅助画面写具体对象、动作、部位与对应解释。信息单元数不等于卡片数量，一个完整图解可以承载多条说明；不要把所有页画成整机和几个说明框。
 copyBlocks是唯一要印在成稿中的文字：id、role(headline/body/label/specification/step/footnote)、text、factIds、step。标题表达顾客意义，body解释具体依据，label定位必要细节。信息页满足pageRequirements的完整内容，不能只有标题和名词。contentUnits逐项记录不同buyerQuestion、answer、visual、factIds、textBlockIds；必要解释必须写入绑定的copyBlocks，不能只留在answer中。可以合理共享解释段落，但不能重复同一答案充数。

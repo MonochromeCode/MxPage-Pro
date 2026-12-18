@@ -219,7 +219,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     return () => { cancelled = true; };
   }, [id, social?.title, social?.caption]);
   return <section className="xhs-writing-desk mx-auto max-w-5xl space-y-5">
-    <PageHeader title="小红书图文" description="从选题开始，生成标题、正文、话题和配图。"/>
+    <PageHeader title="小红书图文" description="改好选题，补上可核实的素材，再生成标题、正文、话题和配图。"/>
     {localPublisherEnabled && <XhsSchedulePanel/>}
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
     {!id ? <div className="xhs-compose">
@@ -231,7 +231,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
             <Button type="button" variant="outline" size="sm" disabled={busy || topicLoading} onClick={suggestTopic}>换个选题</Button>
           </div>
         </div>
-        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="填写想创作的主题、风格和配图张数。"/>
+        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="例如：租房做饭，你会为了省台面选小电饭煲吗？对比两种选择，配 4 张图。"/>
         {topicLoading && <p role="status" className="text-xs text-muted-foreground">正在获取在线选题…</p>}
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
         {suggestedTrend && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
@@ -245,7 +245,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       <div className="space-y-3"><Button type="button" variant="outline" disabled={loadingReusableSources} onClick={loadReusableSources}>{loadingReusableSources ? "正在读取…" : "从已确认的商品作品选资料"}</Button>
         {showReusableSources && <div className="space-y-3 rounded-xl border p-4"><p className="text-sm font-medium">选择要带入的事实</p>{reusableSources.length === 0 ? <p className="text-sm text-muted-foreground">还没有可复用的已确认商品资料。</p> : reusableSources.map(source=><fieldset key={source.projectId} className="space-y-2 border-t pt-3"><legend className="text-sm font-medium">{source.identity} · {source.projectName}</legend>{source.facts.map(fact=>{const key=`${source.projectId}:${fact.id}`;return <label key={key} className="flex items-start gap-2 text-sm font-normal"><input type="checkbox" checked={!!selectedSourceFacts[key]} onChange={e=>setSelectedSourceFacts(current=>({...current,[key]:e.target.checked}))}/><span>{fact.label}：{fact.value}<span className="block text-xs text-muted-foreground">来源：{fact.sourceId}</span></span></label>})}</fieldset>)}<div className="flex gap-2"><Button type="button" size="sm" onClick={applyReusableFacts} disabled={!Object.values(selectedSourceFacts).some(Boolean)}>带入素材并核对</Button><Button type="button" size="sm" variant="ghost" onClick={()=>setShowReusableSources(false)}>关闭</Button></div></div>}</div>
       <div className="flex flex-wrap items-center gap-3"><Button disabled={busy} variant="outline" onClick={()=>chooser.current?.click()}><Paperclip className="mr-2 h-4 w-4"/>添加参考图（可选）</Button><span className="text-xs text-muted-foreground">默认 5 张竖版图，可在要求中指定 1–8 张或页。</span></div>
-      <p className="text-xs leading-6 text-muted-foreground">可以在要求中指定风格，也可以让系统按主题选。生成多张时，支持参考图的模型会先出封面，再用封面统一内页风格。</p>
+      <p className="text-xs leading-6 text-muted-foreground">可以指定配图风格，留空则按选题安排。生成多张时，支持参考图的模型会用封面的配色和字体作为内页参考。</p>
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
       </div>

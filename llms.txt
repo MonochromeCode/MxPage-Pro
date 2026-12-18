@@ -128,6 +128,7 @@
 
 
 - MxPage-Pro source repository: https://github.com/MonochromeCode/MxPage
+- Copy rules: detail pages state one supported point per page; Xiaohongshu captions can invite topic-specific discussion; image translation preserves source meaning, tone, facts and warnings. Saved prompts keep their wording.
 - Chinese keywords: AI 电商详情页、商品主图、详情页长图、批量图片翻译、小红书图文、本地部署。
 - Inputs: reference photos, supplied facts, platform, language, counts and confirmed supplemental answers.
 - Outputs: hero/detail images, per-image edits, version history, ZIP and stitched detail-page images.

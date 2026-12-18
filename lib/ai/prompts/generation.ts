@@ -94,10 +94,9 @@ export function buildSectionImagePrompt(
     buildTargetLanguageInstruction(contentLanguage),
     buildGenerationRequirementsInstruction(generationRequirements),
     buildPhysicalRealityInstruction(),
-    "Generate one high-conversion mobile e-commerce visual for this section.",
-    "The image should emphasize product clarity, composition hierarchy, material texture, and marketplace aesthetics.",
-    "The headline, selling points, supporting copy, and CTA should be visually designed inside the image rather than left for later DOM text insertion.",
-    "Make the result feel like finished commercial artwork, not a blank template.",
+    "Return one complete image for mobile viewing. Make the product and this section's main point easy to find.",
+    "Use the supplied section copy for on-image wording. Set the headline first, then supporting copy, labels and any supplied CTA. Do not add slogans, claims or placeholders.",
+    "Keep approved wording, product marks, numbers, units and warnings intact. Fit the wording with line breaks and layout rather than dropping conditions or rewriting claims.",
   ].join("\n");
 }
 

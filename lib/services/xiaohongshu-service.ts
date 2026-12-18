@@ -82,7 +82,7 @@ function buildXiaohongshuPrompt(input: XiaohongshuPlanInput) {
     "Mention concrete visual composition: subject, background, text position, color mood, props and safe margins.",
     "Add product/topic-specific physical constraints: correct airflow direction, cable routes, gravity, hinges, openings, liquid/light direction, support surfaces and contact shadows.",
     "Avoid medical/legal/financial guaranteed claims.",
-    "Write titles and captions as publishable copy in the user's voice. Open with a detail specific to the topic. Skip generic hooks, exaggerated claims, engagement requests and recap lines that repeat the page text. Keep production instructions in the planning fields.",
+    "Use the user's voice. Open the caption with the choice, problem or use case promised by the title. Add the reason, trade-off or condition the images do not explain. An optional discussion question belongs in the caption, where readers can answer from experience. Skip generic hooks and engagement requests. Do not invent personal experience, data or sources. Keep production instructions in planning fields.",
     visibleImageCopyRule,
     input.images?.length
       ? "Reference images are attached. Use them only to understand product/object/style and constraints."

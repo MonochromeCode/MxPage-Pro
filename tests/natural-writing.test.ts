@@ -3,6 +3,7 @@ import test from "node:test";
 import { inspectNaturalWriting, naturalWritingPolicy, withNaturalWritingPolicy } from "../lib/ai/prompts/natural-writing";
 import { naturalCopyRule, visibleImageCopyRule } from "../lib/ai/prompts/image-copy";
 import { buildTranslationPrompt } from "../lib/translation/prompt";
+import { createXhsPromptPack } from "../lib/detail-runs/xhs-rules";
 
 test("editorial hints identify specific Chinese and English patterns without rewriting", () => {
   const draft = "随着技术的不断发展，这不仅仅是一个杯子，更是美好生活。专家一致认为它好用。总而言之，让我们拭目以待。希望这对你有帮助。";
@@ -34,8 +35,19 @@ test("image copy and translation receive natural writing with exact copy and fac
   assert.ok(visibleImageCopyRule.includes("Exact copy"));
   for (const language of ["zh-CN", "en-US", "ar-SA"] as const) {
     const prompt = buildTranslationPrompt(language, "Keep model X-100, 20–25 °C, https://example.test");
-    assert.ok(prompt.includes("MXPAGE_NATURAL_WRITING_V1"));
+    assert.ok(prompt.includes("Return only the complete translated image"));
+    assert.ok(!prompt.includes("MXPAGE_NATURAL_WRITING_V1"));
     assert.ok(prompt.includes("Do not crop, add claims, summarize"));
     assert.ok(prompt.endsWith("Keep model X-100, 20–25 °C, https://example.test"));
   }
+});
+
+test("Xiaohongshu discussion belongs in the caption while the render stage uses exact image copy", () => {
+  const brief = "租房做饭，你会为了省台面选小电饭煲吗？";
+  const pack = createXhsPromptPack(brief);
+  assert.equal(pack.brief, brief);
+  assert.match(pack.planning, /问题可以放在 post\.caption/);
+  assert.match(pack.planning, /只对配图的可见文字应用以下规则：[^\n]+禁用问答/);
+  assert.match(pack.planning, /claimChecks[^\n]+evidence只能逐字摘自/);
+  assert.match(pack.render, /render only the Exact copy/);
 });

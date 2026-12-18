@@ -124,7 +124,7 @@ export function QuickStartWorkspace({ active = true }: { active?: boolean } = {}
   }
   return <section className="flow-page workbench-upload">
     <FlowSteps step="upload"/>
-    <header className="flow-heading"><h1>上传商品素材</h1><p>添加同一商品的原图。最多 8 张，每张不超过 20 MB，第一张作为主图。</p></header>
+    <header className="flow-heading"><h1>上传商品素材</h1><p>同一商品最多传 8 张原图，每张不超过 20 MB。默认用第一张作主图。</p></header>
     <fieldset disabled={uploadDisabled} className="flow-upload-grid">
       <input ref={fileInput} aria-label="上传商品图片" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ""; }}/>
       <div {...dropHandlers} className={`flow-upload-canvas ${files.length ? "" : "flow-upload-empty"} ${dragging ? "ring-2 ring-foreground" : ""}`}>
@@ -136,7 +136,7 @@ export function QuickStartWorkspace({ active = true }: { active?: boolean } = {}
           </div>
         </> : <div className="workbench-drop-prompt px-4 text-center">
           <span className="workbench-upload-icon"><UploadCloud size={24} aria-hidden="true"/></span>
-          <p className="text-sm font-medium">拖入商品原图，或粘贴图片</p>
+          <p className="text-sm font-medium">把商品原图拖到这里，也可以直接粘贴</p>
           <Button type="button" onClick={() => fileInput.current?.click()}>选择商品图片</Button>
         </div>}
       </div>
@@ -148,7 +148,7 @@ export function QuickStartWorkspace({ active = true }: { active?: boolean } = {}
           <Button type="button" size="sm" variant="ghost" className="h-9 w-9 shrink-0 p-0 hover:text-destructive" aria-label={`移除 ${file.name}`} title={`移除 ${file.name}`} onClick={()=>removeFile(index)}>
             <Trash2 size={16} aria-hidden="true"/>
           </Button>
-        </li>)}</ul> : <p className="my-4 text-sm text-muted-foreground">已添加的图片会显示在这里。</p>}
+        </li>)}</ul> : <p className="my-4 text-sm text-muted-foreground">上传后，可在这里预览图片或更换主图。</p>}
       </aside>
     </fieldset>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

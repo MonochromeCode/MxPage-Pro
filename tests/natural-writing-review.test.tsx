@@ -12,7 +12,7 @@ test("prompt review suggests edits to visible copy without inspecting instructio
   const flagged = { ...review, pages: [{ ...review.pages[0], prompt: "Cream background\nExact copy:\n随着技术的不断发展，杯子容量约 300 ml。" }] };
   const html = renderToStaticMarkup(<PromptReviewPanel review={flagged} busy={false} onSubmit={async () => true}/>);
   assert.ok(html.includes("文案表达建议"));
-  assert.ok(html.includes("不会自动修改，也不影响确认"));
+  assert.ok(html.includes("可直接确认原文"));
   assert.doesNotMatch(html, /<button[^>]*\sdisabled(?:=|\s|>)/);
   assert.equal(JSON.stringify(review), unchanged);
 });

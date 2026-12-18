@@ -67,7 +67,7 @@ export function PromptReviewPanel({ review, busy, onSubmit, localText = false, s
   }
   if (!pages.length) return null;
   return <section aria-label="生成前提示词确认" className="space-y-5 rounded-2xl border bg-card p-5 sm:p-6">
-    <div><h2 className="text-lg font-semibold">{stylePreview ? "逐页编辑" : "生成前，统一确认提示词"}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{stylePreview ? "选一页就能修改图上的标题、正文和参数。构图、背景等画面要求可在高级提示词里编辑。" : localText ? "在这里修改各页画面构图和背景；上方“逐页文字与排版”管理最终文字。确认后先生成样图，满意后再继续其余页面。" : "所有图片的完整提示词都在本页，可直接修改构图、背景和画面文字。统一确认后才会开始生成。"}</p></div>
+    <div><h2 className="text-lg font-semibold">{stylePreview ? "逐页编辑" : "生成前，统一确认提示词"}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{stylePreview ? "选中一页，修改图上的标题、正文或参数。要改构图和背景，请展开「高级 · 完整提示词」。" : localText ? "在这里改构图和背景，在「逐页文字与排版」改图上文字。先确认提示词并生成样图，满意后再生成其余页面。" : "逐页检查构图、背景和图上文字。确认全部提示词后才开始生成。"}</p></div>
     {stylePreview && candidates.length > 1 && <label className="block space-y-1 text-sm"><span>风格样图页</span>
       <Select aria-label="风格样图页" value={sampleChoice ?? recommended} disabled={busy} onValueChange={id => { setSampleChoice(id); setSaved(false); confirmation.current = undefined; }}>
         {candidates.map(page => <option key={page.sectionId} value={page.sectionId}>第 {pages.indexOf(page) + 1} 页 · {page.title}</option>)}
@@ -113,7 +113,7 @@ export function PromptReviewPanel({ review, busy, onSubmit, localText = false, s
               }}/>
             </label>)}
           </fieldset>}
-          {!!writingIssues.length && <div role="status" className="space-y-1 text-xs text-amber-700 dark:text-amber-300"><p>文案表达建议（不会自动修改，也不影响确认）：</p>{writingIssues.map(hint => <p key={hint.kind}>“{hint.evidence}”：{hint.message}</p>)}</div>}
+          {!!writingIssues.length && <div role="status" className="space-y-1 text-xs text-amber-700 dark:text-amber-300"><p>文案表达建议，可直接确认原文。</p>{writingIssues.map(hint => <p key={hint.kind}>“{hint.evidence}”：{hint.message}</p>)}</div>}
           {stylePreview ? <details open={direction ? undefined : true}>
             <summary className="cursor-pointer text-sm">高级 · 完整提示词</summary>
             <div className="mt-3">{advancedField}</div>

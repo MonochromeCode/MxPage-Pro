@@ -8,10 +8,11 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 
 const root = path.resolve(__dirname, "..");
+const appName = require("../package.json").build.productName;
 const mac = process.platform === "darwin";
 const appDir = path.join(root, "dist-desktop", mac ? (process.arch === "arm64" ? "mac-arm64" : "mac") : "win-unpacked");
-const resources = mac ? path.join(appDir, "MxPage.app", "Contents", "Resources") : path.join(appDir, "resources");
-const executable = mac ? path.join(appDir, "MxPage.app", "Contents", "MacOS", "MxPage") : path.join(appDir, "MxPage.exe");
+const resources = mac ? path.join(appDir, `${appName}.app`, "Contents", "Resources") : path.join(appDir, "resources");
+const executable = mac ? path.join(appDir, `${appName}.app`, "Contents", "MacOS", appName) : path.join(appDir, `${appName}.exe`);
 const standalone = path.join(resources, "app", ".next-desktop", "standalone");
 
 async function main() {

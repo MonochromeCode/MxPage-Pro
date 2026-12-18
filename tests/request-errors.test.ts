@@ -55,9 +55,9 @@ test("schema properties called key cannot turn HTTP 400 into an authentication e
   assert.match(requestErrorMessage(error), /数据格式.*无需更换/);
   const routeError = handleRouteError(error); assert.equal(routeError.status, 400);
   assert.equal((await routeError.json()).error.code, "PROVIDER_SCHEMA_REJECTED");
-  for (const status of [401, 403]) assert.match(requestErrorMessage({ status, message: "Rejected" }), /鉴权失败/);
-  assert.match(requestErrorMessage(new Error("Invalid API key")), /鉴权失败/);
-  for (const text of ["Invalid schema: every key must be listed", "Invalid value for key width", "Image value 403 is outside bounds"]) assert.doesNotMatch(requestErrorMessage(new Error(text)), /鉴权失败/);
+  for (const status of [401, 403]) assert.match(requestErrorMessage({ status, message: "Rejected" }), /拒绝访问.*检查密钥/);
+  assert.match(requestErrorMessage(new Error("Invalid API key")), /拒绝访问.*检查密钥/);
+  for (const text of ["Invalid schema: every key must be listed", "Invalid value for key width", "Image value 403 is outside bounds"]) assert.doesNotMatch(requestErrorMessage(new Error(text)), /拒绝访问/);
   assert.equal(isStructuredSchemaRejection({ status: 504, message }), false);
   assert.equal(isStructuredSchemaRejection(new SyntaxError("Invalid JSON response")), false);
 });

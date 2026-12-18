@@ -170,7 +170,7 @@ async function until(fn) { for (let i=0;i<300;i++) { if (await fn()) return; awa
     await firstRow.locator('summary').click();
     await list.getByRole('button', { name: '探测全部目录' }).click();
     await list.getByText('已跳过，请先保存此服务的密钥').waitFor();
-    await list.getByText('模型服务鉴权失败，请检查 API 配置。').waitFor();
+    await list.getByText('模型服务拒绝访问。请在「API 配置」检查密钥和模型权限。').waitFor();
     await list.getByText('目录连接成功，返回 5 个模型').waitFor();
     assert.deepEqual(checked.slice().sort(), ['Browser mock', 'Second mock']);
     rejectSecond = false;

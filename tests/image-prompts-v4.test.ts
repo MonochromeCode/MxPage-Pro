@@ -40,10 +40,11 @@ test("exact copy drops unpunctuated questions and verification notes while retai
   assert.match(image.visualPrompt, /Exact copy:\n容量约 350 ml\n请放在平稳耐热的表面。$/);
 });
 
-test("translation keeps source meaning and makes question headings declarative", () => {
+test("translation preserves a genuine question and does not invent an answer for a rhetorical heading", () => {
   const prompt = buildTranslationPrompt("en-US");
-  assert.match(prompt, /rhetorical questions without question marks/);
-  assert.match(prompt, /Preserve their underlying meaning and all factual details/);
+  assert.match(prompt, /Keep a genuine question as a question/);
+  assert.match(prompt, /rhetorical heading as a natural equivalent without inventing an answer/);
+  assert.match(prompt, /Preserve tone, negatives, conditions and warnings/);
   assert.match(prompt, /recommended single-use duration and total product lifetime/);
 });
 

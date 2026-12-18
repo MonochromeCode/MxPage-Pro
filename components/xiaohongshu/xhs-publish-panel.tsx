@@ -135,7 +135,7 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
         <header className="flex items-start justify-between gap-4 border-b px-5 py-4">
           <div>
             <Dialog.Title className="text-lg font-semibold">发布到小红书</Dialog.Title>
-            <Dialog.Description className="mt-1 text-sm text-muted-foreground">编辑文案后打开创作中心。首次使用需登录，核对草稿后回到这里确认发布。</Dialog.Description>
+            <Dialog.Description className="mt-1 text-sm text-muted-foreground">打开创作中心，检查文案、话题和配图是否填对。首次使用请先登录。检查完，回到这里点「确认发布」。</Dialog.Description>
           </div>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="sm" className="h-9 w-9 shrink-0 p-0" disabled={busy} aria-label="关闭发布窗口"><X className="h-4 w-4"/></Button></Dialog.Close>
         </header>

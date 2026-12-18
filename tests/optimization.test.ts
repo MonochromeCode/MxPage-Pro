@@ -213,7 +213,7 @@ test("Xiaohongshu saves generated files locally and can edit that stored image w
     } else {
       assert.ok(String(url).endsWith("/images/generations"));
       const generation = JSON.parse(String(init?.body));
-      assert.match(generation.prompt, /删掉套话、空泛赞美/);
+      assert.match(generation.prompt, /正文和标签不复述标题/);
       assert.match(generation.prompt, /Replace questions, rhetorical hooks/);
       ids.push(generation.model);
     }

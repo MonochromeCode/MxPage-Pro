@@ -21,6 +21,8 @@ Switch between single product and batch creation on the home page. Open translat
 
 **Schedule creation and publication separately.** Page reloads, topic changes, and scheduled generation fetch current lifestyle topics from Baidu's trending board and avoid recent repeats where possible. The desktop app can fill a Creator Center draft after you sign in. For the local web app, set `XHS_LOCAL_WEB_PUBLISH=1` in `.env`, restart, and use the loopback address. For scheduled generation, configure a model API key and leave the configured app window open. For scheduled publication, keep the reviewed draft and browser session open. Jobs more than five minutes overdue are skipped.
 
+**Copy follows the task.** Each detail page makes one point. Xiaohongshu captions explain a reason or trade-off the images leave open. Translations preserve the source tone, facts, and warnings. Saved or approved prompts retain their wording.
+
 [Detail pages in five steps](docs/detail-experience/five-step-workflow.md) · [Xiaohongshu guide](docs/xiaohongshu-one-click.md) · [Translation guide](docs/translation-workflow.md) · [Task recovery](docs/global-task-queue.md)
 
 ## Xiaohongshu workspace

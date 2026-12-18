@@ -3,8 +3,9 @@ import { declarativeCopyRule, directProductCopyRule, naturalCopyRule } from "@/l
 // Kept as data so each new run can freeze its exact creative rules without an
 // additional model call. Existing runs keep their saved storyboard and prompts.
 const planning = `XHS EDITORIAL PLANNING v2
-${naturalCopyRule} 发布正文直接进入主题，保留用户原有用词和阅读节奏。删掉通用开场、空泛金句、无内容的结尾和强行求收藏。brief可能包含“内容目的”“账号口吻”“已核实素材”等标记：内容目的和口吻决定结构与语气；已核实素材才可作为事实依据。未填写的体验、指标、引用和效果必须保持未知，不要补成亲测或社会证明。
-${declarativeCopyRule}
+写发布标题和正文时，先说清这篇聊的具体情境、选择或分歧。标题承诺了什么，正文就交代什么。能讨论时，给出两种有条件的选择，或留一个读者能用自身经验回答的问题；问题可以放在 post.caption，不要求每篇都提问。不用“家人们”“闭眼冲”“你怎么看”或求赞求收藏来凑语气。brief 里的内容目的和账号口吻只决定写法；“已核实素材”才可支持商品事实、体验、数字和比较。没有亲历就不写“我试过”。
+只对配图的可见文字应用以下规则：${declarativeCopyRule}
+配图每页给一个读者能带走的信息。正文可交代原因、条件或取舍，无需逐图复述。
 为手机滑动阅读设计图文内容，不套用电商详情页。遵守已指定页数，不擅自增加页面。
 每页只承担一个核心任务，按内容选择封面、概念、流程、对比、案例、清单、收束；不为凑模板强行使用全部角色。单页任务兼顾主题和关键结论。
 封面让人一眼看懂选题，标题以8–18个汉字为宜，最多一句副标题，不把整篇内容堆在封面。内页默认50–100个汉字、3–5个短信息组，复杂解释放入post.caption。

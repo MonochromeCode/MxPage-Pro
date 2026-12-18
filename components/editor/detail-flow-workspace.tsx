@@ -357,7 +357,7 @@ export function DetailFlowWorkspace({initialProject,initialRun,step}:{initialPro
     {failed && !running && !busy && <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
       <span role="status" className="text-sm">{localRepair?"已有整套策划，可直接补齐分镜。":run.error || run.stage}</span>
       {hasResultToRecover && <Button variant="outline" onClick={()=>submit("resume",{recoverImagesOnly:true})}>仅恢复已提交图片结果</Button>}
-      {hasRequestToRetry && <label className="text-sm"><input type="checkbox" checked={retry} onChange={e=>setRetry(e.target.checked)}/> 明确重试未完成请求，可能收费</label>}
+      {hasRequestToRetry && <label className="text-sm"><input type="checkbox" checked={retry} onChange={e=>setRetry(e.target.checked)}/> 我同意重试结果未确认的请求，模型服务可能再次计费</label>}
       {!cp.inputConfirmed && cp.sourceReading?.revision === cp.revision &&
         <Button variant="outline" onClick={() => submit("skip-source-read", { revision: cp.revision, confirmationId: crypto.randomUUID() })}>返回资料核对</Button>}
       <Button onClick={()=>submit("resume",{retryUncertain:hasRequestToRetry && retry})}>继续当前步骤</Button></section>}

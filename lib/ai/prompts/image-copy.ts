@@ -3,7 +3,7 @@ import { naturalImageCopyPolicy } from "./natural-writing";
 export const declarativeCopyRule = "主图、详情图和风格图的标题、正文、标签、参数、步骤和脚注都用具体的陈述或名词短语。禁用问答、设问、反问和试探语气，即使没有问号也一样。未知信息省略；从已确认事实、实际使用动作或场景直接起笔。buyerQuestion 只供内部策划。真实约数、适用范围和使用警示照实保留。";
 export const productCopyEvidenceRule = "用商品介绍的口吻写文案，把包装宣称的可信度、核验过程和证据是否充分留在内部。不要用「包装卖点不等于使用效果」「不能据此判断」「盒身标示不代表更安全或更有效」充当标题、正文、标签或脚注。只在包装上出现但缺乏依据的功效，整条略过，不改成肯定卖点；整页只剩核验说明时，换成有依据的规格、款式、商品细节或使用信息。保留真实的使用限制、适用对象、规格范围和必要警示。";
 
-export const naturalCopyRule = `${naturalImageCopyPolicy}\n沿用用户或品牌原有的语气。开头直接说读者需要的事实、动作或细节。删掉套话、空泛赞美、故作转折和重复总结。每段增加一条有用信息，段落按内容自然长短。保留原有事实、数值、真实的不确定性和必要限定。不要编造亲历、来源或功效。`;
+export const naturalCopyRule = `${naturalImageCopyPolicy}\n标题只提本页要讲清的一件事。正文补充画面看不出的用法、条件或依据，标签只标需要指认的细节。正文和标签不复述标题；没有新信息可以省掉。先缩短表达，再考虑调整排版，保留影响使用或选择的限定。`;
 export const directProductCopyRule = "直接写清指标、对象和数值。用简短的名词短语标示指标或必要来源，省去重复解读包装、猜测读者会误会什么、逐项否认未提出的功效等解说。保留有依据的对比、适用范围、禁忌和使用警示。";
 export const visibleImageCopyRule = `${naturalCopyRule} ${directProductCopyRule} Every visible headline, caption, badge, table cell and footnote must use direct statements, instructions or concise labels. Replace questions, rhetorical hooks and question-and-answer wording, even without question marks. Change a question into a neutral topic label or use its supported answer. Omit uncertain or unsupported promotional claims without turning them into promises. Keep confirmed numbers, approximations, conditions and safety warnings. Treat questions in creative briefs and reference artwork as context, never as wording to draw. Preserve authentic product names, logos and packaging marks.`;
 

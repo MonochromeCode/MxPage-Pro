@@ -31,7 +31,7 @@ function TaskItem({ item, onRemove, onNavigate }: { item: TaskQueueItem; onRemov
       <progress aria-label={`${item.title}进度`} className="block h-1.5 w-full accent-primary" value={item.total ? item.completed : undefined} max={item.total || 1} /></div>
     {item.error && <p className="line-clamp-3 text-xs leading-5 text-destructive" title={item.error}>{item.error}</p>}
     {!!item.pendingQuery && <p className="text-xs text-amber-700 dark:text-amber-400">{item.pendingQuery} 项可以查询或下载原结果，无需重新生图。</p>}
-    {!!item.uncertain && <p className="text-xs text-amber-700 dark:text-amber-400">{item.uncertain} 项请求结果未确认。请先核对调用记录，再决定是否授权重试。</p>}
+    {!!item.uncertain && <p className="text-xs text-amber-700 dark:text-amber-400">{item.uncertain} 项请求结果未确认。先查调用记录；重试可能再次计费。</p>}
     {!!item.singleRetry?.length && <div className="space-y-2 text-xs text-amber-700 dark:text-amber-400">
       <p>{item.singleRetry.length} 张图片已用完整单重试机会。可以单张补生成，可能再次计费。</p>
       {item.singleRetry.map(image => <Link key={image.href} href={image.href} onClick={onNavigate} className="block underline underline-offset-4">去补图：{image.title}</Link>)}

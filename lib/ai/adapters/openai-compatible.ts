@@ -618,11 +618,17 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   async listModels() {
     // Read-only discovery may try another documented endpoint after 404/405.
     // Auth errors, timeouts and accepted responses never trigger a fallback.
+    const discoveryTimeoutMs = 30_000;
     const headers = { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01", "x-goog-api-key": this.apiKey };
+    const init = { method: "GET", headers };
     const nativeUrl = `${normalizeOpenAiBaseUrl(this.baseUrl).replace(/\/v\d+(?:beta)?$/, "/v1beta")}/models`;
     const nativeOrigin = new URL(this.baseUrl).hostname === "generativelanguage.googleapis.com";
-    let response = nativeOrigin ? await this.fetchRaw(nativeUrl, { method: "GET", headers }) : await this.requestRaw("/models", { method: "GET", headers });
-    if (!nativeOrigin && [404, 405].includes(response.status)) response = await this.fetchRaw(nativeUrl, { method: "GET", headers });
+    let response = nativeOrigin
+      ? await this.fetchRaw(nativeUrl, init, undefined, discoveryTimeoutMs)
+      : await this.requestRaw("/models", init, discoveryTimeoutMs);
+    if (!nativeOrigin && [404, 405].includes(response.status)) {
+      response = await this.fetchRaw(nativeUrl, init, undefined, discoveryTimeoutMs);
+    }
     if (!response.ok) throw Object.assign(new Error(`Provider model discovery failed (${response.status})`), {
       status: response.status,
       ...([401, 403].includes(response.status) ? { code: "PROVIDER_DISCOVERY_AUTH_ERROR" } : {}),

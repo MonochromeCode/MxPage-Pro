@@ -1,5 +1,7 @@
 # MxPage
 
+- Local Xiaohongshu schedules can generate one note at a specified time from the current Baidu trending board, or publish a manually reviewed live draft. The app or local web tab must remain running; publishing also needs the same live draft and browser session. Jobs more than five minutes overdue are marked missed. Uncertain submissions are never replayed automatically. Source upgrades need npm run prisma:migrate.
+
 - New text requests apply a shared natural-writing policy across all four text protocols; connection probes are exempt. Image-copy and translation prompts also receive scoped guidance. Preserve facts, uncertainty, scope, source evidence, identifiers and approved exact copy; never fabricate experience or sources. Local Chinese/English editorial hints in Xiaohongshu checks and explicit detail-page copy previews neither rewrite nor block approval. No additional model calls, retry loops, authorship detection or historical rewrites. Research: docs/natural-writing-research-2026-12-18.md.
 
 - The Xiaohongshu publish dialog checks the edited title, body and tags. Browser-local drafts are scoped to each project and contain copy only; reloading requires preparing and confirming again.
@@ -95,7 +97,7 @@
 - What it does: turn product reference images and known facts into hero images, detail panels, translated product images and Xiaohongshu / RED posts; export images, ZIPs and stitched detail images.
 - Xiaohongshu: 1–8 portrait cards, five built-in layout prompt styles with per-task snapshots, and thumbnail/full-image gallery navigation. Explicit user style preferences take priority and existing tasks keep their saved prompts. The task page links to API call history and requires consent before retrying requests with uncertain outcomes.
 - Xiaohongshu result pages identify AI-generated artwork and remind users to apply the platform’s AI-content label when publishing.
-- The Xiaohongshu new-post page pre-fills one editable topic from a local list based on published Xiaohongshu trends. Verified source material stays empty until the user adds it.
+- The Xiaohongshu new-post page fetches the Baidu trending board on open, refresh, or topic change. It suggests an editable lifestyle topic with a practical discussion angle and treats the trend headline as a lead, not verified source material.
 - The desktop app and the opt-in loopback web server can fill the Xiaohongshu creator page in a separate local browser profile. The user signs in, reviews the draft, and explicitly confirms submission. Unclear submission results require manual verification before retrying.
 - New multi-card Xiaohongshu tasks use the first saved cover as a visual style reference for generation, resume, and inner-card repainting when the image model accepts references. Inner cards keep their own layouts, and original uploads remain the source for product appearance.
 - The Xiaohongshu gallery animates queued and generating cards. New captions and on-image copy omit corrective asides and preserve factual values and usage warnings.

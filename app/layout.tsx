@@ -12,6 +12,7 @@ import { BrandConsole } from "@/components/shared/brand-console";
 import { ChunkReloadGuard } from "@/components/shared/chunk-reload-guard";
 import { ImagePreviewProvider } from "@/components/shared/image-preview-provider";
 import { TaskQueue } from "@/components/tasks/task-queue";
+import { XhsScheduleRunner } from "@/components/xiaohongshu/xhs-schedule-runner";
 import { productDescription, productTitle, publicSiteUrl } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -43,6 +44,7 @@ export default function RootLayout({
         <ChunkReloadGuard />
         <BrandConsole />
         <ProviderCredentialFetchBridge />
+        <XhsScheduleRunner />
         <ImagePreviewProvider>
           <AppShell>{children}</AppShell>
           <TaskQueue />

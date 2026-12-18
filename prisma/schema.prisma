@@ -231,6 +231,24 @@ model GenerationTask {
   @@index([sectionId, createdAt])
 }
 
+model XhsSchedule {
+  id          String   @id @default(cuid())
+  kind        String
+  status      String   @default("queued")
+  dueAt       DateTime
+  projectId   String?
+  topicId     String?
+  label       String
+  contentHash String?
+  approvalId  String?  @unique
+  message     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, dueAt])
+  @@index([createdAt])
+}
+
 model AgentSession {
   id String @id @default(cuid())
   title String @default("新会话")

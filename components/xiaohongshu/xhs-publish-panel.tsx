@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { scheduleTimestamp, xhsScheduleRequest } from "./xhs-schedule-client";
 import { auditXhsPost } from "@/lib/detail-runs/xhs-copy-audit";
 import { readXhsLocalDraft, writeXhsLocalDraft, type XhsLocalDraft } from "@/lib/services/xhs-local-draft";
 
@@ -34,6 +35,8 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
   const [verifiedNotPublished, setVerifiedNotPublished] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [publishTime, setPublishTime] = useState("");
+  const [scheduleMessage, setScheduleMessage] = useState("");
   const tags = useMemo(() => tagText.split(/[，,\s]+/).map(tag => tag.replace(/^#+/, "")).filter(Boolean), [tagText]);
   const audit = useMemo(() => auditXhsPost({ title, caption, hashtags: tags }), [title, caption, tags]);
   const snapshot = JSON.stringify([title.trim(), caption.trim(), tags]);
@@ -46,6 +49,17 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
     setPreparedHash("");
     setPreparedSnapshot("");
     setConfirmed(false);
+  }
+  async function schedulePublish() {
+    if (!canConfirm || !confirmed || !preparedHash || busy) return;
+    setBusy(true); setError(""); setScheduleMessage("");
+    try {
+      const job = await xhsScheduleRequest({ action: "publish", projectId, contentHash: preparedHash, confirmed: true, dueAt: scheduleTimestamp(publishTime) });
+      setScheduleMessage(`已预约 ${new Date(job.dueAt).toLocaleString()} 自动发布。请保持应用和已核对的创作中心草稿打开，可在「定时任务」取消。`);
+      setConfirmed(false);
+      window.dispatchEvent(new Event("mxpage:xhs-schedules"));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "预约发布失败。"); }
+    finally { setBusy(false); }
   }
   useEffect(() => {
     if (!open || busy) return;
@@ -137,10 +151,14 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
               {audit.length ? <ul className="list-disc space-y-1 pl-5">{audit.map((issue, i) => <li key={`${issue.kind}-${i}`}>{issue.message}<span className="break-words text-xs text-muted-foreground">（{issue.evidence}）</span></li>)}</ul> : <p className="text-xs text-muted-foreground">未发现常见问题，请再核对事实和配图。</p>}
             </div>
             {state.message && <p role="status" className="text-sm">{state.message}</p>}
+            {scheduleMessage && <p role="status" className="text-sm">{scheduleMessage}</p>}
             {state.status === "draft_ready" && !state.browserAttached && <p className="text-sm text-amber-800">应用重启后，原浏览器草稿不能直接提交。重新准备只会填入内容，不会发布。</p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {!ready && <p className="text-xs text-muted-foreground">配图全部生成完成后才能准备发布。</p>}
-            {canConfirm && <div className="space-y-3 rounded-xl bg-muted/40 p-4"><p className="text-sm">请检查图片顺序，并按创作中心的要求标识 AI 生成内容。</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>我已检查创作中心里的标题、正文、标签和配图。</label></div>}
+            {canConfirm && <div className="space-y-3 rounded-xl bg-muted/40 p-4"><p className="text-sm">请核对登录账号和图片顺序，并按创作中心的要求标识 AI 生成内容。</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>我已检查创作中心里的账号、标题、正文、标签和配图。</label>
+              <div className="flex flex-wrap items-end gap-2"><label className="grid gap-1 text-sm">定时发布时间<input type="datetime-local" className="rounded border bg-background p-2" value={publishTime} onChange={event => setPublishTime(event.target.value)}/></label><Button type="button" variant="outline" disabled={!confirmed || !publishTime || busy} onClick={schedulePublish}>预约自动发布</Button></div>
+              <p className="text-xs text-muted-foreground">定时发布使用这份已核对的草稿。关闭应用、退出登录或切换创作中心草稿后，需要重新准备并预约。</p>
+            </div>}
             {state.status === "uncertain" && state.projectId === projectId && <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><p>提交结果不明确。先在小红书账号主页检查是否已经发布，系统不会自动重发。</p><label className="flex items-start gap-2"><input type="checkbox" checked={verifiedNotPublished} onChange={event => setVerifiedNotPublished(event.target.checked)}/>我已确认账号中没有这篇笔记，并授权解除待核实状态。</label><Button variant="outline" disabled={busy || !verifiedNotPublished} onClick={releaseUncertainState}>解除待核实状态</Button></div>}
             {state.status === "uncertain" && state.projectId && state.projectId !== projectId && <a className="text-sm underline" href={`/xiaohongshu?project=${encodeURIComponent(state.projectId)}`}>打开待核实的作品</a>}
           </fieldset>

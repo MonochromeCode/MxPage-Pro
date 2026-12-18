@@ -4,6 +4,14 @@ module.exports = async function optimization(browser, baseUrl, db) {
   const context = await browser.newContext();
   const page = await context.newPage();
   const ok = (route, data) => route.fulfill({ json: { success: true, data } });
+  const firstTopic = 'a'.repeat(20), secondTopic = 'b'.repeat(20);
+  let topicMode = 'normal', releaseTopic;
+  await page.route('**/api/xiaohongshu/topics?*', async route => {
+    const recent = new URL(route.request().url()).searchParams.get('recent');
+    if (topicMode === 'offline') return route.fulfill({ status: 503, json: { success: false } });
+    if (topicMode === 'slow') await new Promise(resolve => { releaseTopic = resolve; });
+    return ok(route, recent ? { id: secondTopic, title: '旅行怎么打包', brief: '旅行怎么打包？' } : { id: firstTopic, title: '下班先做饭还是先休息', brief: '下班先做饭还是先休息？' });
+  });
   let prepared = { status: 'idle' }, posts = 0;
   await page.route('**/api/projects/browser-copy-*', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1);
@@ -49,6 +57,38 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await dialog.getByRole('button', { name: '恢复生成初稿' }).click();
   assert.equal(await title().inputValue(), '初稿 browser-copy-one');
   assert.equal(posts, 2);
+
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '定时任务', exact: true }).click();
+  const localTime = await page.evaluate(() => {
+    const future = new Date(Date.now() + 120_000);
+    return new Date(+future - future.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  });
+  await page.getByLabel('生成时间', { exact: true }).fill(localTime);
+  await page.getByRole('button', { name: '预约生成', exact: true }).click();
+  await page.getByText(/生成 · .* · 等待执行/).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: '定时任务', exact: true }).click();
+  await page.getByRole('button', { name: '取消预约', exact: true }).click();
+  await page.getByText(/生成 · .* · 已取消/).waitFor();
+
+  await page.goto(`${baseUrl}/xiaohongshu`);
+  const brief = page.getByRole('textbox', { name: '创作要求' });
+  await page.getByText('选题来源：百度热搜 · 下班先做饭还是先休息').waitFor();
+  assert.equal(await brief.inputValue(), '下班先做饭还是先休息？');
+  await page.reload();
+  await page.getByText('选题来源：百度热搜 · 旅行怎么打包').waitFor();
+  assert.equal(await brief.inputValue(), '旅行怎么打包？');
+  topicMode = 'offline';
+  await page.getByRole('button', { name: '换个选题' }).click();
+  await page.getByText(/暂时没取到在线选题/).waitFor();
+  assert.equal(await brief.inputValue(), '旅行怎么打包？');
+  topicMode = 'slow';
+  await page.getByRole('button', { name: '换个选题' }).click();
+  await page.getByText('正在获取在线选题…').waitFor();
+  await brief.fill('手动填写的选题');
+  releaseTopic?.();
+  assert.equal(await brief.inputValue(), '手动填写的选题');
 
   const project = await db.project.create({ data: { name: '任务回归样例', platform: 'general_ecommerce', style: 'test', sections: {
     create: { sectionKey: 'hero', type: 'HERO', title: '封面记录', goal: '', copy: '', visualPrompt: '', order: 0 },

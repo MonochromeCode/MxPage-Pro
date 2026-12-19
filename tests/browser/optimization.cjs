@@ -10,7 +10,7 @@ module.exports = async function optimization(browser, baseUrl, db) {
     const recent = new URL(route.request().url()).searchParams.get('recent');
     if (topicMode === 'offline') return route.fulfill({ status: 503, json: { success: false } });
     if (topicMode === 'slow') await new Promise(resolve => { releaseTopic = resolve; });
-    return ok(route, recent ? { id: secondTopic, title: '旅行怎么打包', brief: '旅行怎么打包？' } : { id: firstTopic, title: '下班先做饭还是先休息', brief: '下班先做饭还是先休息？' });
+    return ok(route, { topics: [recent ? { id: secondTopic, title: '旅行怎么打包', brief: '旅行怎么打包？' } : { id: firstTopic, title: '下班先做饭还是先休息', brief: '下班先做饭还是先休息？' }] });
   });
   let prepared = { status: 'idle' }, posts = 0;
   await page.route('**/api/projects/browser-copy-*', route => {
@@ -82,6 +82,13 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await page.reload();
   await page.getByText('选题来源：百度热搜 · 旅行怎么打包').waitFor();
   assert.equal(await brief.inputValue(), '旅行怎么打包？');
+  await brief.fill('保留这份草稿');
+  await page.getByRole('textbox', { name: '选题关键词' }).fill('旅行');
+  await page.getByRole('button', { name: '搜索选题' }).click();
+  const candidate = page.getByRole('button', { name: '旅行怎么打包', exact: true });
+  await candidate.waitFor();
+  assert.equal(await brief.inputValue(), '保留这份草稿');
+  await candidate.click();
   topicMode = 'offline';
   await page.getByRole('button', { name: '换个选题' }).click();
   await page.getByText(/暂时没取到在线选题/).waitFor();
@@ -140,7 +147,7 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await desktop.getByRole('button', { name: /预览素材.*clipboard.png/ }).waitFor();
   await desktop.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '任务中心' }).click();
   await desktop.getByRole('heading', { name: '任务中心', exact: true }).waitFor();
-  await desktop.route('**/api/xiaohongshu/topics?*', route => ok(route, { id: firstTopic, title: '选题示例', brief: '你买过哪些本以为会闲置，最后却每天都用的东西？' }));
+  await desktop.route('**/api/xiaohongshu/topics?*', route => ok(route, { topics: [{ id: firstTopic, title: '选题示例', brief: '你买过哪些本以为会闲置，最后却每天都用的东西？' }] }));
   await desktop.getByRole('navigation', { name: '主导航', exact: true }).getByRole('link', { name: '小红书图文' }).click();
   const topicPane = desktop.locator('.xhs-topic-pane');
   await topicPane.getByRole('textbox', { name: '创作要求' }).waitFor();
@@ -152,7 +159,7 @@ module.exports = async function optimization(browser, baseUrl, db) {
 
   const mobile = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   await mobile.addInitScript(() => localStorage.setItem('mxpage-theme', 'dark'));
-  await mobile.route('**/api/xiaohongshu/topics?*', route => ok(route, { id: firstTopic, title: '选题示例', brief: '选题示例' }));
+  await mobile.route('**/api/xiaohongshu/topics?*', route => ok(route, { topics: [{ id: firstTopic, title: '选题示例', brief: '选题示例' }] }));
   await mobile.goto(baseUrl);
   const nav = mobile.getByRole('navigation', { name: '移动端主导航' });
   await nav.getByRole('link', { name: '一键详情页' }).waitFor();

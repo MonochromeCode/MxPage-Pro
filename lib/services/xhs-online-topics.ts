@@ -34,6 +34,15 @@ export function pickTrendTopic(topics: TrendTopic[], recent: (string | null)[]) 
   return topics.reduce<TrendTopic | undefined>((best, topic) => !best || age(topic.id) > age(best.id) ? topic : best, undefined);
 }
 
+export function searchTrendTopics(topics: TrendTopic[], keyword: string, recent: string[]): TrendTopic[] {
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
+  const terms = normalize(keyword).trim().split(/\s+/).filter(Boolean);
+  const age = (id: string) => recent.includes(id) ? recent.indexOf(id) : Infinity;
+  return topics.filter(topic => terms.every(term => normalize(topic.title).includes(term)))
+    .sort((a, b) => age(a.id) === age(b.id) ? 0 : age(a.id) > age(b.id) ? -1 : 1)
+    .slice(0, 5);
+}
+
 export async function fetchTrendTopics(fetcher: typeof fetch = fetch) {
   const response = await fetcher(boardUrl, {
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6500),

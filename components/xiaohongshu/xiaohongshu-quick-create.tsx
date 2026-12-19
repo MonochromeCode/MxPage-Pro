@@ -73,6 +73,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const topicRequest = useRef<AbortController>();
   const [topicLoading, setTopicLoading] = useState(false);
   const [topicError, setTopicError] = useState("");
+  const [topicKeyword, setTopicKeyword] = useState("");
+  const [topicOptions, setTopicOptions] = useState<TrendTopic[]>([]);
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const singleRetry = run && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status)
@@ -81,29 +83,40 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const onlySingleRetry = !!run && singleRetry.length > 0 && !requiresRetryConsent && singleRetry.length === run.checkpoint.images.filter(image => !image.assetId).length;
   const canResume = run && !active && run.status !== "COMPLETED" && !onlySingleRetry;
   const retryApproved = !!run && retryApprovedRunId === run.id;
-  const suggestTopic = useCallback(async () => {
+  const selectTopic = useCallback((topic: TrendTopic) => {
+    try {
+      const key = "mxpage:recent-online-xhs-topics";
+      const recent = (sessionStorage.getItem(key) ?? "").split(",").filter(id => id && id !== topic.id);
+      sessionStorage.setItem(key, [topic.id, ...recent].slice(0, 20).join(","));
+    } catch {}
+    setBrief(topic.brief);
+    setContentGoal("问题解答");
+    setSuggestedTrend(topic.title);
+  }, []);
+  const suggestTopic = useCallback(async (keyword = "", autoFill = true) => {
     topicRequest.current?.abort();
     const controller = new AbortController();
     topicRequest.current = controller;
     setTopicLoading(true);
     setTopicError("");
+    setTopicOptions([]);
     let recent: string[] = [];
     try {
       recent = (sessionStorage.getItem("mxpage:recent-online-xhs-topics") ?? "").split(",").filter(Boolean).slice(0, 20);
     } catch {}
     try {
-      const topic: TrendTopic = await fetch(`/api/xiaohongshu/topics?recent=${encodeURIComponent(recent.join(","))}`, { cache: "no-store", signal: controller.signal }).then(data);
+      const query = new URLSearchParams({ recent: recent.join(","), q: keyword.trim() });
+      const { topics }: { topics: TrendTopic[] } = await fetch(`/api/xiaohongshu/topics?${query}`, { cache: "no-store", signal: controller.signal }).then(data);
       if (controller.signal.aborted) return;
-      try { sessionStorage.setItem("mxpage:recent-online-xhs-topics", [topic.id, ...recent.filter(id => id !== topic.id)].slice(0, 20).join(",")); } catch {}
-      setBrief(topic.brief);
-      setContentGoal("问题解答");
-      setSuggestedTrend(topic.title);
+      setTopicOptions(topics);
+      if (!topics.length) setTopicError("当前热榜没有匹配的话题，试试更短的关键词。");
+      else if (autoFill) selectTopic(topics[0]);
     } catch {
       if (!controller.signal.aborted) setTopicError("暂时没取到在线选题，可以换题重试或自己填写。");
     } finally {
       if (!controller.signal.aborted) setTopicLoading(false);
     }
-  }, []);
+  }, [selectTopic]);
   useEffect(() => {
     if (initialProjectId) return;
     try { setRecentProjectId(localStorage.getItem("mxpage:last-xhs-project") || undefined); } catch {}
@@ -196,6 +209,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     setSelectedSourceFacts({});
     setBrief("");
     setSuggestedTrend("");
+    setTopicKeyword("");
     void suggestTopic();
     setVoice("自然分享");
     setSourceNotes("");
@@ -228,13 +242,20 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
           <label htmlFor="xhs-brief" className="text-lg font-semibold">你想发什么？</label>
           <div className="flex flex-wrap items-center gap-3">
             {recentProjectId && <Link className="text-sm underline" href={`/xiaohongshu?project=${encodeURIComponent(recentProjectId)}`}>打开上次作品</Link>}
-            <Button type="button" variant="outline" size="sm" disabled={busy || topicLoading} onClick={suggestTopic}>换个选题</Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy || topicLoading} onClick={() => void suggestTopic(topicKeyword, !brief.trim() || !!suggestedTrend)}>换个选题</Button>
           </div>
         </div>
         <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="例如：租房做饭，你会为了省台面选小电饭煲吗？对比两种选择，配 4 张图。"/>
         {topicLoading && <p role="status" className="text-xs text-muted-foreground">正在获取在线选题…</p>}
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
         {suggestedTrend && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
+        <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void suggestTopic(topicKeyword, !brief.trim()); }}>
+          <input aria-label="选题关键词" placeholder="按关键词搜热榜，例如：通勤" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={topicKeyword} maxLength={40} onChange={event => setTopicKeyword(event.target.value)} />
+          <Button type="submit" variant="outline" size="sm" disabled={busy || topicLoading}>搜索选题</Button>
+        </form>
+        {topicOptions.length > 0 && <ul aria-label="在线选题候选" className="flex flex-wrap gap-2">
+          {topicOptions.map(topic => <li key={topic.id} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left" aria-pressed={suggestedTrend === topic.title} disabled={busy} onClick={() => selectTopic(topic)}>{topic.title}</Button></li>)}
+        </ul>}
       </div>
       <div className="xhs-material-pane min-w-0 space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">

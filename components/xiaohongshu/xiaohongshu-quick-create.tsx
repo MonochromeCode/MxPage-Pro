@@ -119,12 +119,14 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       if (!topics.length) {
         setUnmatchedKeyword(keyword.trim());
         setTopicError("当前热榜没有匹配的话题，可以直接按你填写的内容生成。");
+        return keyword.trim();
       }
       else if (autoFill) selectTopic(topics[0]);
     } catch {
       if (!controller.signal.aborted) {
         setUnmatchedKeyword(keyword.trim());
         setTopicError("暂时没取到在线选题，可以直接按你填写的内容生成。");
+        return keyword.trim();
       }
     } finally {
       if (!controller.signal.aborted) setTopicLoading(false);
@@ -153,20 +155,28 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     try { await work(); } catch(e) { const message=e instanceof Error ? e.message : "操作失败";setActionError(message);toast.error(message); }
     finally { locked.current=false;setBusy(false); }
   }
-  async function start() {
+  async function searchFromKeyword() {
+    if (locked.current || topicLoading) return;
+    const keyword = await suggestTopic(topicKeyword, !brief.trim());
+    if (keyword) await start(keyword);
+  }
+  async function start(keyword?: string) {
     await act(async () => {
-      if (!id && !writingBrief) return;
+      const requirements = keyword
+        ? [`围绕「${keyword}」写一篇小红书图文。不引用未经核实的热点或数据。`, !suggestedTrend && brief.trim()].filter(Boolean).join("\n")
+        : writingBrief;
+      if (!id && !requirements) return;
       topicRequest.current?.abort();
       setTopicLoading(false);
       const structuredBrief = [
         `内容目的：${contentGoal}`,
         `账号口吻：${voice}`,
         sourceNotes.trim() ? `已核实素材：${sourceNotes.trim()}` : "已核实素材：未补充；不要虚构个人经历、指标或引用。",
-        `创作要求：${writingBrief}`,
+        `创作要求：${requirements}`,
       ].join("\n");
       let projectId = id;
       if (!projectId) {
-        const p = await post("/api/projects", { name: (draftBrief || fallbackKeyword || sourceNotes.trim()).slice(0,60).padEnd(2,"创作"), platform: "xiaohongshu", style: "generic_clean", description: structuredBrief });
+        const p = await post("/api/projects", { name: (keyword || draftBrief || fallbackKeyword || sourceNotes.trim()).slice(0,60).padEnd(2,"创作"), platform: "xiaohongshu", style: "generic_clean", description: structuredBrief });
         projectId = p.id; setId(p.id); setProject({ ...p, sections: [] });
         try { localStorage.setItem("mxpage:last-xhs-project",p.id); } catch {}
       }
@@ -266,9 +276,10 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
         {suggestedTrend && !(fallbackKeyword && !draftBrief) && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
         {fallbackKeyword && !draftBrief && <p className="text-xs text-muted-foreground">将按关键词「{fallbackKeyword}」生成。</p>}
-        <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void suggestTopic(topicKeyword, !brief.trim()); }}>
-          <input aria-label="选题关键词" placeholder="按关键词搜热榜，例如：通勤" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={topicKeyword} maxLength={40} onChange={event => setTopicKeyword(event.target.value)} />
+        <form className="flex flex-wrap gap-2" aria-describedby="xhs-keyword-hint" onSubmit={event => { event.preventDefault(); void searchFromKeyword(); }}>
+          <input aria-label="选题关键词" placeholder="按关键词搜热榜，例如：通勤" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={topicKeyword} maxLength={40} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setTopicKeyword(event.target.value); }} />
           <Button type="submit" variant="outline" size="sm" disabled={busy || topicLoading}>搜索选题</Button>
+          <p id="xhs-keyword-hint" className="basis-full text-xs text-muted-foreground">输入关键词后搜索；没有找到热点时，会自动按关键词开始生成图文。</p>
         </form>
         {topicOptions.length > 0 && <ul aria-label="在线选题候选" className="flex flex-wrap gap-2">
           {topicOptions.map(topic => <li key={topic.id} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left" aria-pressed={suggestedTrend === topic.title} disabled={busy} onClick={() => selectTopic(topic)}>{topic.title}</Button></li>)}
@@ -287,14 +298,14 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
       </div>
-      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !writingBrief} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
+      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !writingBrief} onClick={() => void start()}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
     </div> : <>
       <div className="space-y-3 rounded-2xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="status"><p className="font-medium">{busy ? "正在处理…" : run?.stage || "准备创作"}</p><p className="mt-1 text-sm text-muted-foreground">已生成 {run?.checkpoint.images.filter(image => image.assetId).length || 0} / {run?.checkpoint.images.length || "—"} 张{run?.status === "PARTIAL" ? " · 部分完成，请检查" : ""}</p></div>
           <div className="flex gap-2">{active ? <Button disabled={busy} variant="outline" onClick={() => control("cancel")}>停止</Button> : <>
             <Button disabled={busy} variant="outline" onClick={reset}>再创作一篇</Button>
-            {!run && <Button disabled={busy} onClick={start}>继续生成</Button>}
+            {!run && <Button disabled={busy} onClick={() => void start()}>继续生成</Button>}
             {canResume && <Button disabled={busy || run.draining || (requiresRetryConsent && !retryApproved)} onClick={resume}>
               {run.draining ? "等待请求收尾" : requiresRetryConsent ? "重试并继续" : "继续"}
             </Button>}

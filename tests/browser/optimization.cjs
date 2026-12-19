@@ -110,17 +110,18 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await page.getByText('选题来源：百度热搜 · 旅行怎么打包').waitFor();
   topicMode = 'no-match';
   await page.getByRole('textbox', { name: '选题关键词' }).fill('租房收纳');
-  await page.getByRole('button', { name: '搜索选题' }).click();
-  await page.getByText(/当前热榜没有匹配/).waitFor();
   let fallbackDescription;
+  let fallbackStarts = 0;
   await page.route('**/api/projects', route => {
     if (route.request().method() !== 'POST') return route.fallback();
+    fallbackStarts++;
     fallbackDescription = route.request().postDataJSON().description;
     return route.fulfill({ status: 400, json: { success: false, error: { message: '已拦截测试请求' } } });
   });
-  await generate.click();
+  await page.getByRole('button', { name: '搜索选题' }).click();
   await page.getByRole('alert').filter({ hasText: '已拦截测试请求' }).waitFor();
   assert.match(fallbackDescription, /创作要求：围绕「租房收纳」/);
+  assert.equal(fallbackStarts, 1);
 
   const project = await db.project.create({ data: { name: '任务回归样例', platform: 'general_ecommerce', style: 'test', sections: {
     create: { sectionKey: 'hero', type: 'HERO', title: '封面记录', goal: '', copy: '', visualPrompt: '', order: 0 },

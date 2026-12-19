@@ -15,5 +15,43 @@ test("online topic refresh fetches the live board without caching and avoids rec
   const refreshed = pickTrendTopic(await fetchTrendTopics(fetcher), [first[0].id]);
   assert.equal(refreshed?.title, "旅行只带一个包够吗");
   assert.match(refreshed?.brief ?? "", /两种合理做法/);
-  await assert.rejects(fetchTrendTopics(async () => new Response("unavailable", { status: 503 })));
+});
+
+test("Baidu topic fetch recovers from a timeout and 503 within two retries", async () => {
+  let requests = 0;
+  const signals = new Set<AbortSignal | null | undefined>();
+  const topics = await fetchTrendTopics(async (_url, options) => {
+    signals.add(options?.signal);
+    switch (++requests) {
+      case 1: throw new DOMException("timed out", "TimeoutError");
+      case 2: return new Response("unavailable", { status: 503 });
+      default: return new Response('<!--s-data:{"data":{"cards":[{"component":"rankList","content":[{"word":"通勤如何选外套"}]}]}}-->');
+    }
+  });
+  assert.equal(requests, 3);
+  assert.equal(signals.size, 3);
+  assert.equal(topics[0]?.title, "通勤如何选外套");
+});
+
+test("Baidu topic fetch stops after two retries or immediately on a non-retryable response", async () => {
+  for (const [status, expected] of [[503, 3], [403, 1], [200, 1]]) {
+    let requests = 0;
+    await assert.rejects(fetchTrendTopics(async () => {
+      requests++;
+      return new Response('<!--s-data:{"data":{"cards":[{"component":"rankList","content":[]}]}}-->', { status });
+    }), status === 200 ? /没有合适/ : new RegExp(String(status)));
+    assert.equal(requests, expected);
+  }
+});
+
+test("cancelled topic requests do not retry", async () => {
+  const controller = new AbortController();
+  let requests = 0;
+  const result = fetchTrendTopics(async () => {
+    requests++;
+    return new Response("unavailable", { status: 503 });
+  }, controller.signal);
+  controller.abort();
+  await assert.rejects(result, { name: "AbortError" });
+  assert.equal(requests, 1);
 });

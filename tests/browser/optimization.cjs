@@ -9,6 +9,7 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await page.route('**/api/xiaohongshu/topics?*', async route => {
     const recent = new URL(route.request().url()).searchParams.get('recent');
     if (topicMode === 'offline') return route.fulfill({ status: 503, json: { success: false } });
+    if (topicMode === 'no-match') return ok(route, { topics: [] });
     if (topicMode === 'slow') await new Promise(resolve => { releaseTopic = resolve; });
     return ok(route, { topics: [recent ? { id: secondTopic, title: '旅行怎么打包', brief: '旅行怎么打包？' } : { id: firstTopic, title: '下班先做饭还是先休息', brief: '下班先做饭还是先休息？' }] });
   });
@@ -99,6 +100,27 @@ module.exports = async function optimization(browser, baseUrl, db) {
   await brief.fill('手动填写的选题');
   releaseTopic?.();
   assert.equal(await brief.inputValue(), '手动填写的选题');
+  topicMode = 'no-match';
+  await page.reload();
+  const generate = page.getByRole('button', { name: '一键生成图文' });
+  await page.getByText(/当前热榜没有匹配/).waitFor();
+  assert.equal(await generate.isEnabled(), false, 'no hotspot and no input must not generate');
+  topicMode = 'normal';
+  await page.getByRole('button', { name: '换个选题' }).click();
+  await page.getByText('选题来源：百度热搜 · 旅行怎么打包').waitFor();
+  topicMode = 'no-match';
+  await page.getByRole('textbox', { name: '选题关键词' }).fill('租房收纳');
+  await page.getByRole('button', { name: '搜索选题' }).click();
+  await page.getByText(/当前热榜没有匹配/).waitFor();
+  let fallbackDescription;
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    fallbackDescription = route.request().postDataJSON().description;
+    return route.fulfill({ status: 400, json: { success: false, error: { message: '已拦截测试请求' } } });
+  });
+  await generate.click();
+  await page.getByRole('alert').filter({ hasText: '已拦截测试请求' }).waitFor();
+  assert.match(fallbackDescription, /创作要求：围绕「租房收纳」/);
 
   const project = await db.project.create({ data: { name: '任务回归样例', platform: 'general_ecommerce', style: 'test', sections: {
     create: { sectionKey: 'hero', type: 'HERO', title: '封面记录', goal: '', copy: '', visualPrompt: '', order: 0 },

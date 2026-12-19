@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 
 export const boardUrl = "https://top.baidu.com/board?tab=realtime";
 export type TrendTopic = { id: string; title: string; brief: string };
@@ -43,13 +44,40 @@ export function searchTrendTopics(topics: TrendTopic[], keyword: string, recent:
     .slice(0, 5);
 }
 
-export async function fetchTrendTopics(fetcher: typeof fetch = fetch) {
-  const response = await fetcher(boardUrl, {
-    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(6500),
-    headers: { Accept: "text/html", "Cache-Control": "no-cache" },
-  });
-  if (!response.ok) throw new Error("热榜暂时无法读取。");
-  const topics = parseTrendBoard(await response.text());
-  if (!topics.length) throw new Error("当前热榜没有合适的生活选题。");
-  return topics;
+class TrendBoardHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`热榜暂时无法读取（HTTP ${status}）。`);
+  }
+}
+
+export async function fetchTrendTopics(fetcher: typeof fetch = fetch, signal?: AbortSignal) {
+  const backoff = [400, 800];
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(6500);
+    let html: string;
+    try {
+      const response = await fetcher(boardUrl, {
+        cache: "no-store", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { Accept: "text/html", "Cache-Control": "no-cache" },
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new TrendBoardHttpError(response.status);
+      }
+      html = await response.text();
+    } catch (error) {
+      signal?.throwIfAborted();
+      const temporary = error instanceof TrendBoardHttpError
+        ? error.status === 408 || (error.status >= 500 && error.status <= 599)
+        : error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
+      const delay = backoff[attempt];
+      if (!temporary || delay === undefined) throw error;
+      await pause(delay, undefined, { signal });
+      continue;
+    }
+    const topics = parseTrendBoard(html);
+    if (!topics.length) throw new Error("当前热榜没有合适的生活选题。");
+    return topics;
+  }
 }

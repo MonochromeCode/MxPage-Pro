@@ -75,6 +75,12 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const [topicError, setTopicError] = useState("");
   const [topicKeyword, setTopicKeyword] = useState("");
   const [topicOptions, setTopicOptions] = useState<TrendTopic[]>([]);
+  const [unmatchedKeyword, setUnmatchedKeyword] = useState("");
+  const fallbackKeyword = topicError && unmatchedKeyword === topicKeyword.trim() ? unmatchedKeyword : "";
+  const draftBrief = fallbackKeyword && suggestedTrend ? "" : brief.trim();
+  const writingBrief = draftBrief || (fallbackKeyword
+    ? `围绕「${fallbackKeyword}」写一篇小红书图文。不引用未经核实的热点或数据。`
+    : sourceNotes.trim() ? "根据我提供的素材写一篇小红书图文，聚焦其中最实用的信息。" : "");
   const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const singleRetry = run && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status)
@@ -99,6 +105,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     topicRequest.current = controller;
     setTopicLoading(true);
     setTopicError("");
+    setUnmatchedKeyword("");
     setTopicOptions([]);
     let recent: string[] = [];
     try {
@@ -109,10 +116,16 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       const { topics }: { topics: TrendTopic[] } = await fetch(`/api/xiaohongshu/topics?${query}`, { cache: "no-store", signal: controller.signal }).then(data);
       if (controller.signal.aborted) return;
       setTopicOptions(topics);
-      if (!topics.length) setTopicError("当前热榜没有匹配的话题，试试更短的关键词。");
+      if (!topics.length) {
+        setUnmatchedKeyword(keyword.trim());
+        setTopicError("当前热榜没有匹配的话题，可以直接按你填写的内容生成。");
+      }
       else if (autoFill) selectTopic(topics[0]);
     } catch {
-      if (!controller.signal.aborted) setTopicError("暂时没取到在线选题，可以换题重试或自己填写。");
+      if (!controller.signal.aborted) {
+        setUnmatchedKeyword(keyword.trim());
+        setTopicError("暂时没取到在线选题，可以直接按你填写的内容生成。");
+      }
     } finally {
       if (!controller.signal.aborted) setTopicLoading(false);
     }
@@ -142,15 +155,18 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   }
   async function start() {
     await act(async () => {
+      if (!id && !writingBrief) return;
+      topicRequest.current?.abort();
+      setTopicLoading(false);
       const structuredBrief = [
         `内容目的：${contentGoal}`,
         `账号口吻：${voice}`,
         sourceNotes.trim() ? `已核实素材：${sourceNotes.trim()}` : "已核实素材：未补充；不要虚构个人经历、指标或引用。",
-        `创作要求：${brief.trim()}`,
+        `创作要求：${writingBrief}`,
       ].join("\n");
       let projectId = id;
       if (!projectId) {
-        const p = await post("/api/projects", { name: brief.trim().slice(0,60).padEnd(2,"创作"), platform: "xiaohongshu", style: "generic_clean", description: structuredBrief });
+        const p = await post("/api/projects", { name: (draftBrief || fallbackKeyword || sourceNotes.trim()).slice(0,60).padEnd(2,"创作"), platform: "xiaohongshu", style: "generic_clean", description: structuredBrief });
         projectId = p.id; setId(p.id); setProject({ ...p, sections: [] });
         try { localStorage.setItem("mxpage:last-xhs-project",p.id); } catch {}
       }
@@ -248,7 +264,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
         <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="例如：租房做饭，你会为了省台面选小电饭煲吗？对比两种选择，配 4 张图。"/>
         {topicLoading && <p role="status" className="text-xs text-muted-foreground">正在获取在线选题…</p>}
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
-        {suggestedTrend && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
+        {suggestedTrend && !(fallbackKeyword && !draftBrief) && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
+        {fallbackKeyword && !draftBrief && <p className="text-xs text-muted-foreground">将按关键词「{fallbackKeyword}」生成。</p>}
         <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); void suggestTopic(topicKeyword, !brief.trim()); }}>
           <input aria-label="选题关键词" placeholder="按关键词搜热榜，例如：通勤" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={topicKeyword} maxLength={40} onChange={event => setTopicKeyword(event.target.value)} />
           <Button type="submit" variant="outline" size="sm" disabled={busy || topicLoading}>搜索选题</Button>
@@ -270,7 +287,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
       </div>
-      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !brief.trim()} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
+      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !writingBrief} onClick={start}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
     </div> : <>
       <div className="space-y-3 rounded-2xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

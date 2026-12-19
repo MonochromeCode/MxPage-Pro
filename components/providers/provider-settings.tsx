@@ -89,7 +89,7 @@ const modelTypeFields: Array<{
 }> = [
   {
     key: "text", label: "文本生成模型", icon: TextCursorInput,
-    description: "生成页面规划、标题和文案。",
+    description: "生成页面规划、标题和文案。不单独选择时，使用此服务的图像识别模型。",
     panelClassName: "border-blue-200 bg-blue-50/60 dark:border-blue-400/30 dark:bg-blue-400/5",
     labelClassName: "text-blue-800 dark:text-blue-200",
   },
@@ -245,8 +245,8 @@ function buildRecommendedDefaults(models: GenericModelRecord[]): DefaultAssignme
   const textModels = getModelsForType(models, "text");
   const imageGenerationModels = getModelsForType(models, "image_gen");
   const imageEditModels = getModelsForType(models, "image_edit");
-  const textDefault = pickModel(textModels, [isPreferredGptTextModel, (model) => /gpt/i.test(getModelText(model)), () => true]);
   const visionDefault = pickModel(visionModels, [isPreferredGptTextModel, (model) => /gpt/i.test(getModelText(model)), () => true]);
+  const textDefault = textModels.some(model => model.modelId === visionDefault) ? visionDefault : pickModel(textModels, [isPreferredGptTextModel, (model) => /gpt/i.test(getModelText(model)), () => true]);
   const imageDefault = pickModel(imageGenerationModels, [isPreferredGptImage2, (model) => /gpt[-_\s]?image/i.test(getModelText(model)), () => true]);
   const editDefault = pickModel(imageEditModels, [isPreferredGptImage2, (model) => /gpt[-_\s]?image/i.test(getModelText(model)), () => true]);
   return {
@@ -590,7 +590,7 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
               {modelTypeFields.map(field => {
                 const owner = ownerFor(field.key);
                 const saved = buildDefaults(owner);
-                const modelId = getTypeDefaultValue(saved, field.key);
+                const modelId = getTypeDefaultValue(saved, field.key) || (field.key === "text" ? saved.analysisModelId : "");
                 const model = owner?.models.find(item => item.modelId === modelId);
                 const split = field.key === "image_gen" && saved.heroImageModelId !== saved.detailImageModelId;
                 const missingKey = owner && !browserKeyForProvider(owner);
@@ -682,7 +682,7 @@ export function ProviderSettings({ initialProviders, runtimeConfig }: ProviderSe
                       <div className="min-w-0 space-y-1.5">
                       <Label htmlFor={`default-model-${field.key}`} className="text-xs text-muted-foreground">模型</Label>
                       <Select id={`default-model-${field.key}`} aria-label={field.label} value={selectedValue} disabled={loading !== null || (options.length === 0 && !selectedValue)} onValueChange={(value) => { changeDefault(field.key, value); }}>
-                        <option value="">{options.length === 0 ? "暂无此类型模型" : "未选择"}</option>
+                        <option value="">{field.key === "text" ? "与图像识别共用" : options.length === 0 ? "暂无此类型模型" : "未选择"}</option>
                         {selectedValue && !options.some(model => model.modelId === selectedValue) && <option value={selectedValue} disabled>{selectedValue} · 已保存</option>}
                         {options.map((model) => (
                           <option key={`${field.key}-${model.modelId}`} value={model.modelId}>{model.label}{model.capabilities?.__closeAiCatalogOnly ? " · CloseAI 广场（密钥未列出）" : ""}</option>

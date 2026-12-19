@@ -8,9 +8,14 @@ export type SelectableModel = {
   isDefaultAnalysis?: boolean; isDefaultPlanning?: boolean; isDefaultHeroImage?: boolean;
   isDefaultDetailImage?: boolean; isDefaultImageEdit?: boolean;
 };
+function defaultPlanningModel<T extends SelectableModel>(models: T[]) {
+  return models.find(model => model.isDefaultPlanning) ?? models.find(model => model.isDefaultAnalysis);
+}
+
 export function selectModel(models: SelectableModel[], role: ModelRole, preferred?: string | null, needsVision = false) {
   const label = { analysis: "图像识别", planning: "文本生成", hero: "主图生成", detail: "详情图生成", edit: "图像编辑" }[role];
-  const model = preferred ? models.find(m => m.modelId === preferred) : models.find(m => m[modelRoleFields[role]]);
+  const model = preferred ? models.find(m => m.modelId === preferred)
+    : role === "planning" ? defaultPlanningModel(models) : models.find(m => m[modelRoleFields[role]]);
   if (!model) throw new Error(`请在设置中选择有效的${label}模型${preferred ? `：${preferred}` : ""}。`);
   if (model.isAvailable === false) throw new Error(`所选模型不可用：${model.modelId}`);
   const capabilities = (model.capabilities || {}) as Record<string, unknown>;

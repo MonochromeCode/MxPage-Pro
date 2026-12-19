@@ -36,7 +36,7 @@ function isTextGenerationCandidate(model: ModelDetectionResult) {
 }
 
 function isVisionCandidate(model: ModelDetectionResult) {
-  return Boolean(model.capabilities.vision && !isImageProductionModel(model));
+  return Boolean(model.capabilities.vision && isTextGenerationCandidate(model));
 }
 
 function normalizeModelId(modelId: string) {
@@ -140,7 +140,7 @@ export function recommendDefaultModels(models: ModelDetectionResult[]) {
     null;
 
   const planningModel =
-    findCostEffectiveTextModel(textModels) ??
+    analysisModel ?? findCostEffectiveTextModel(textModels) ??
     sortByScore(textModels.filter((item) => item.capabilities.structured_output && !isPreviewOrTest(item.modelId)), scoreTextCandidate)[0] ??
     sortByScore(textModels.filter((item) => !isPreviewOrTest(item.modelId)), scoreTextCandidate)[0] ??
     sortByScore(textModels, scoreTextCandidate)[0] ??

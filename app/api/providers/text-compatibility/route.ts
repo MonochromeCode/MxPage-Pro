@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { selectModel } from "@/lib/ai/model-selection";
 import { normalizeOpenAiBaseUrl, resolvedTextSettings, textEndpoint } from "@/lib/ai/text-protocol";
 import { getProviderAdapter } from "@/lib/services/provider-service";
 import { withProviderCredentials } from "@/lib/services/provider-runtime";
@@ -9,12 +10,13 @@ export async function POST(request: NextRequest) {
   try {
     return await withProviderCredentials(request, async () => {
       const { provider } = await getProviderAdapter(undefined, undefined, { forceCompatibilityCheck: true });
-      const model = provider.models.find(item => item.isDefaultPlanning);
-      if (!model || !model.isAvailable) return fail("PLANNING_MODEL_REQUIRED", "请先保存配置并选择可用的规划模型。", null, 400);
+      let modelId: string;
+      try { modelId = selectModel(provider.models, "planning"); }
+      catch (error) { return fail("PLANNING_MODEL_REQUIRED", error instanceof Error ? error.message : "请先保存可用的文本模型。", null, 400); }
       const baseUrl = normalizeOpenAiBaseUrl(provider.baseUrl);
-      const settings = resolvedTextSettings(provider, model.modelId);
-      endpoint = textEndpoint(baseUrl, settings.textProtocol, model.modelId, settings.nativePathPrefix);
-      return ok({ baseUrl, endpoint, modelId: model.modelId, transport: `${settings.textProtocol} / ${settings.structuredOutputMode}`, compatible: true, models: provider.textModelSettings });
+      const settings = resolvedTextSettings(provider, modelId);
+      endpoint = textEndpoint(baseUrl, settings.textProtocol, modelId, settings.nativePathPrefix);
+      return ok({ baseUrl, endpoint, modelId, transport: `${settings.textProtocol} / ${settings.structuredOutputMode}`, compatible: true, models: provider.textModelSettings });
     });
   } catch (error) {
     endpoint ??= (error as { endpoint?: string })?.endpoint;

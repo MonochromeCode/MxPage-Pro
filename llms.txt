@@ -188,3 +188,5 @@ Provider settings support separate saved providers for text, vision, image gener
 The model settings overview shows the saved provider, model and browser key status per task. Service cards have expandable model catalogs with capability labels. Task assignments save automatically, and missing-key actions open the corresponding service editor. Deletion requires confirmation and removes that provider’s model configuration and browser key. Single and bulk catalog checks use each provider’s own browser key.
 - The workspace main navigation links directly to detail creation, translation, Xiaohongshu, project history and tasks. Home preserves single-product and batch drafts while limiting paste handling and batch polling to the active mode. Xiaohongshu generation schedules require a configured model key at booking and report observed missing credentials while waiting.
 - Submitting a keyword search with no available or matching trend starts Xiaohongshu generation automatically. Opening or refreshing the page only checks the board.
+
+- Text generation uses the image analysis model from the same provider when no separate text model is configured.

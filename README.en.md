@@ -35,7 +35,7 @@ Switch between single product and batch creation on the home page. Open translat
 
 Choose the Windows x64 or Apple silicon Mac package from [GitHub Releases](https://github.com/MonochromeCode/MxPage/releases). The desktop app does not require a separate Node.js installation.
 
-Open **API Configuration** from the avatar menu in the lower-left corner. Enter your model service address and API key, then discover and select the models you need. [Provider compatibility](docs/provider-compatibility.md)
+Open **API Configuration** from the avatar menu in the lower-left corner. Enter your model service address and API key, then discover and select the models you need. If no separate text model is selected, text generation uses the image analysis model from the same provider. [Provider compatibility](docs/provider-compatibility.md)
 
 ## Run from source
 

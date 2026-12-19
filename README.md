@@ -35,7 +35,7 @@
 
 打开 [GitHub Releases](https://github.com/MonochromeCode/MxPage/releases)，选择 Windows x64 安装包或 Apple 芯片 Mac 版本。桌面版无需另外安装 Node.js。
 
-启动后，在左下角头像菜单打开「API 配置」，填写模型服务地址和 API Key，探测并选择所需模型。[服务兼容说明](docs/provider-compatibility.md)
+启动后，在左下角头像菜单打开「API 配置」，填写模型服务地址和 API Key，探测并选择所需模型。未单独指定文本生成模型时，使用同一服务的图像识别模型。 [服务兼容说明](docs/provider-compatibility.md)
 
 ## 源码运行
 

@@ -55,3 +55,5 @@ API 监控分别显示请求模型、上游返回模型、协议和端点。超�
 执行 `npm run prisma:generate`、`npm run prisma:migrate`，再重启服务；增量迁移新增协议字段并将当前服务配置启用自动兼容，不改写历史任务。已有协议快照保持不变，旧任务缺少快照时沿用 Chat Completions。Windows 下生成 Prisma 前应停止占用其引擎文件的开发服务。
 
 运行 `npm test`、`npm run typecheck`。设置页回归为 `node tests/browser/provider-settings.cjs`，使用临时数据库、独立构建目录和模拟响应，不调用真实模型。
+
+未单独指定文本生成模型时，使用同一服务的图像识别模型；已明确配置的文本模型和已有任务的模型快照保持原样。

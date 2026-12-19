@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildCommercePromptStrategy, buildCommerceSystemPrompt, inferCommerceScenes } from "@/lib/ai/prompts/ecommerce-system";
 import { recommendDefaultModels } from "@/lib/ai/model-matcher";
+import { selectModel } from "@/lib/ai/model-selection";
 
 test("commerce prompt strategy maps platform and task scenes to reusable rules", () => {
   assert.deepEqual(inferCommerceScenes("specs", "尺寸参数", "保留完整规格表"), ["specification"]);
@@ -20,7 +21,16 @@ test("detected defaults select the requested Luna planner and Flare image model"
   ] as any;
   const defaults = recommendDefaultModels(models);
   assert.equal(defaults.planningModelId, "gpt-6-luna");
+  assert.equal(defaults.analysisModelId, defaults.planningModelId);
   assert.equal(defaults.heroImageModelId, "gpt-image-2.5-flare");
   assert.equal(defaults.detailImageModelId, "gpt-image-2.5-flare");
   assert.equal(defaults.imageEditModelId, "gpt-image-2.5-flare");
+});
+
+test("text generation uses the analysis model unless a separate text model was saved", () => {
+  const analysis = { modelId: "vision-text", capabilities: { text: true, vision: true }, isDefaultAnalysis: true };
+  const separate = { modelId: "text-only", capabilities: { text: true }, isDefaultPlanning: true };
+  assert.equal(selectModel([analysis], "planning"), "vision-text");
+  assert.equal(selectModel([analysis, separate], "planning"), "text-only");
+  assert.throws(() => selectModel([{ ...analysis, capabilities: { vision: true } }], "planning"), /不支持/);
 });

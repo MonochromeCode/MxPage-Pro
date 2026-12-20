@@ -2,10 +2,10 @@ import type { Locator, Page } from "playwright-core";
 
 // Keep this list specific to the editor's upload previews. If the creator UI
 // changes and previews cannot be identified, automated submission must stop.
-const previewSelector = [
+const uploadThumbnailSelector = ".img-container .format-img img.img.preview";
+const legacyPreviewSelector = [
   ".img-preview img", ".image-preview img", ".img-preview-area img",
   ".upload-list img", ".image-list img", ".upload-content img",
-  'img[src^="blob:"]', 'img[src^="data:image/"]',
 ].join(", ");
 
 export type XhsDraftSnapshot = { title: string; body: string; topicTokens: string[]; images: string[] };
@@ -20,16 +20,49 @@ export function assertXhsDraftMatches(expected: XhsDraftSnapshot, current: XhsDr
 }
 
 export function readXhsDraftBody(editor: Locator) {
-  return editor.evaluate(node => node instanceof HTMLTextAreaElement ? node.value : (node as HTMLElement).innerText, undefined, { timeout: 2000 });
+  return editor.evaluate(node => {
+    if (node instanceof HTMLTextAreaElement) return node.value;
+    const element = node as HTMLElement;
+    const paragraphs = Array.from(element.childNodes);
+    if (paragraphs.length && paragraphs.every(child => child instanceof HTMLElement && child.tagName === "P")) {
+      return paragraphs.map(paragraph => {
+        if (paragraph.childNodes.length === 1 && paragraph.firstChild instanceof HTMLBRElement) return "";
+        return (paragraph as HTMLElement).innerText;
+      }).join("\n");
+    }
+    return element.innerText;
+  }, undefined, { timeout: 2000 });
+}
+
+export async function fillXhsDraftBody(page: Page, editor: Locator, text: string) {
+  const body = normalizeDraftText(text);
+  const isTextarea = await editor.evaluate(node => node instanceof HTMLTextAreaElement, undefined, { timeout: 10000 });
+  if (isTextarea) {
+    await editor.fill(body, { timeout: 10000 });
+  } else {
+    await editor.fill("", { timeout: 10000 });
+    const lines = body.split("\n");
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) await editor.press("Enter", { timeout: 10000 });
+      if (line) await page.keyboard.insertText(line);
+    }
+  }
+  if (normalizeDraftText(await readXhsDraftBody(editor)) !== body) {
+    throw new Error("创作中心未保留完整正文，请检查后重新准备发布。");
+  }
 }
 
 export async function readXhsImagePreviews(page: Page) {
-  return page.locator(previewSelector).evaluateAll(elements => elements.flatMap(element => {
-    if (!(element instanceof HTMLImageElement) || !element.complete || !element.naturalWidth || !element.naturalHeight) return [];
-    const { width, height } = element.getBoundingClientRect();
-    if (width < 32 || height < 32 || getComputedStyle(element).visibility !== "visible") return [];
-    return [element.currentSrc || element.src].filter(Boolean);
-  }));
+  return page.locator(`${uploadThumbnailSelector}, ${legacyPreviewSelector}`).evaluateAll((elements, thumbnailSelector) => {
+    const thumbnails = elements.filter(element => element.matches(thumbnailSelector));
+    const previews = thumbnails.length ? thumbnails : elements;
+    return previews.flatMap(element => {
+      if (!(element instanceof HTMLImageElement) || !element.complete || !element.naturalWidth || !element.naturalHeight) return [];
+      const { width, height } = element.getBoundingClientRect();
+      if (width < 32 || height < 32 || getComputedStyle(element).visibility !== "visible") return [];
+      return [element.currentSrc || element.src].filter(Boolean);
+    });
+  }, uploadThumbnailSelector);
 }
 
 export async function waitForXhsDraftImages(page: Page, count: number) {

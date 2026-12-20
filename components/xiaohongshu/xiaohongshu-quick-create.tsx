@@ -81,7 +81,8 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   const writingBrief = draftBrief || (fallbackKeyword
     ? `围绕「${fallbackKeyword}」写一篇小红书图文。不引用未经核实的热点或数据。`
     : sourceNotes.trim() ? "根据我提供的素材写一篇小红书图文，聚焦其中最实用的信息。" : "");
-  const active = run && ["PENDING", "RUNNING", "WAITING_INPUT"].includes(run.status);
+  const waitingForCopy = run?.status === "WAITING_XHS_COPY";
+  const active = run && ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_XHS_COPY"].includes(run.status);
   const generating = run?.status === "PENDING" || run?.status === "RUNNING";
   const singleRetry = run && ["PARTIAL", "FAILED", "INTERRUPTED"].includes(run.status)
     ? run.checkpoint.images.filter(image => v4ImageNeedsSingleRetry(image, run.checkpoint.requests?.[`GENERATE:${image.sectionId}`])) : [];
@@ -181,7 +182,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
         try { localStorage.setItem("mxpage:last-xhs-project",p.id); } catch {}
       }
       for (let i=uploaded.current;i<files.length;i++) { await post(`/api/projects/${projectId}/assets/upload`,{type:i===0?"MAIN":"REFERENCE",...await fileToBase64Payload(files[i])}); uploaded.current=i+1; }
-      setRun(await post(`/api/projects/${projectId}/detail-runs`, { idempotencyKey: `xhs:${projectId}`, mode: "xhs" }));
+      setRun(await post(`/api/projects/${projectId}/detail-runs`, { idempotencyKey: `xhs:${projectId}`, mode: "xhs", reviewXhsCopy: true }));
     });
   }
   async function loadReusableSources() {
@@ -246,6 +247,7 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
   }
   const social = project?.modelSnapshot?.socialPost;
   const tags = social?.hashtags.map(t=>`#${t.replace(/^#+/,"")}`).join(" ") || "";
+  const postCopy = social ? [social.title, social.caption, tags].filter(Boolean).join("\n\n") : "";
   const audit = social ? auditXhsPost(social) : [];
   const savedSourceNotes = xhsSourceNotesFromBrief(project?.description);
   const sourceChecks = social ? auditXhsClaimSources(social, savedSourceNotes) : [];
@@ -259,19 +261,32 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
     return () => { cancelled = true; };
   }, [id, social?.title, social?.caption]);
   return <section className="xhs-writing-desk mx-auto max-w-5xl space-y-5">
-    <PageHeader title="小红书图文" description="改好选题，补上可核实的素材，再生成标题、正文、话题和配图。"/>
+    <PageHeader title="小红书图文" description="选好主题后先生成文案，确认后再生成配图。"/>
     {localPublisherEnabled && <XhsSchedulePanel/>}
     {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
-    {!id ? <div className="xhs-compose">
+    {(!id || waitingForCopy) && <div className={id ? undefined : "xhs-compose"}>
       <div className="xhs-topic-pane space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="xhs-brief" className="text-lg font-semibold">你想发什么？</label>
-          <div className="flex flex-wrap items-center gap-3">
+          {id ? <Button type="button" variant="outline" size="sm" disabled={!postCopy} onClick={() => void copy(postCopy)}>复制全部</Button> : <div className="flex flex-wrap items-center gap-3">
             {recentProjectId && <Link className="text-sm underline" href={`/xiaohongshu?project=${encodeURIComponent(recentProjectId)}`}>打开上次作品</Link>}
             <Button type="button" variant="outline" size="sm" disabled={busy || topicLoading} onClick={() => void suggestTopic(topicKeyword, !brief.trim() || !!suggestedTrend)}>换个选题</Button>
-          </div>
+          </div>}
         </div>
-        <Textarea id="xhs-brief" aria-label="创作要求" value={brief} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }} maxLength={4000} rows={6} placeholder="例如：租房做饭，你会为了省台面选小电饭煲吗？对比两种选择，配 4 张图。"/>
+        <Textarea id="xhs-brief"
+          aria-label={id ? "生成的发布文案" : "创作要求"}
+          value={id ? postCopy : brief}
+          readOnly={!!id}
+          onChange={id ? undefined : event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setBrief(event.target.value); setSuggestedTrend(""); }}
+          maxLength={id ? undefined : 4000}
+          rows={6}
+          placeholder={id ? "正在读取文案…" : "例如：租房做饭，你会为了省台面选小电饭煲吗？对比两种选择，配 4 张图。"}
+        />
+        {waitingForCopy && social && <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={busy || run.draining} onClick={() => void control("resume", { confirmXhsCopy: true })}>下一步</Button>
+          <p className="text-sm text-muted-foreground">核对文案后，继续生成配图。</p>
+        </div>}
+        {!id && <>
         {topicLoading && <p role="status" className="text-xs text-muted-foreground">正在获取在线选题…</p>}
         {topicError && <p role="status" className="text-xs text-muted-foreground">{topicError}</p>}
         {suggestedTrend && !(fallbackKeyword && !draftBrief) && <p className="text-xs text-muted-foreground">选题来源：百度热搜 · {suggestedTrend}</p>}
@@ -279,12 +294,14 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
         <form className="flex flex-wrap gap-2" aria-describedby="xhs-keyword-hint" onSubmit={event => { event.preventDefault(); void searchFromKeyword(); }}>
           <input aria-label="选题关键词" placeholder="按关键词搜热榜，例如：通勤" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={topicKeyword} maxLength={40} onChange={event => { topicRequest.current?.abort(); setTopicLoading(false); setTopicError(""); setTopicKeyword(event.target.value); }} />
           <Button type="submit" variant="outline" size="sm" disabled={busy || topicLoading}>搜索选题</Button>
-          <p id="xhs-keyword-hint" className="basis-full text-xs text-muted-foreground">输入关键词后搜索；没有找到热点时，会自动按关键词开始生成图文。</p>
+          <p id="xhs-keyword-hint" className="basis-full text-xs text-muted-foreground">没有找到热点时，会按关键词先生成文案。</p>
         </form>
         {topicOptions.length > 0 && <ul aria-label="在线选题候选" className="flex flex-wrap gap-2">
           {topicOptions.map(topic => <li key={topic.id} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal text-left" aria-pressed={suggestedTrend === topic.title} disabled={busy} onClick={() => selectTopic(topic)}>{topic.title}</Button></li>)}
         </ul>}
+        </>}
       </div>
+      {!id && <>
       <div className="xhs-material-pane min-w-0 space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium">内容目的<select aria-label="内容目的" value={contentGoal} onChange={e=>setContentGoal(e.target.value)} className="mt-2 block h-11 w-full rounded-xl border bg-background px-3 font-normal"><option>产品介绍</option><option>使用记录</option><option>步骤教程</option><option>选购对比</option><option>问题解答</option><option>清单分享</option></select></label>
@@ -298,14 +315,16 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       <input ref={chooser} className="hidden" type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{const next=[...files,...Array.from(e.target.files||[])];e.target.value="";if(next.length>4||next.some(f=>f.size>10*1024*1024||!["image/png","image/jpeg","image/webp"].includes(f.type))){toast.error("最多 4 张参考图，每张不超过 10MB，支持 PNG、JPEG、WebP。");return;}setFiles(next);}}/>
       {!!files.length && <div className="flex flex-wrap gap-3">{files.map((f,i)=><div key={i} className="relative"><img src={previews[i]} alt={f.name} className="h-20 w-20 rounded-xl border object-contain"/><button disabled={busy} aria-label={`移除参考图 ${i+1}`} className="absolute -right-1 -top-1 rounded-full border bg-card p-1" onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={12}/></button></div>)}</div>}
       </div>
-      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || !writingBrief} onClick={() => void start()}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}一键生成图文</Button></div>
-    </div> : <>
+      <div className="xhs-compose-actions"><Button className="h-11 w-full sm:w-auto" disabled={busy || topicLoading || !writingBrief} onClick={() => void start()}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin"/>}生成文案</Button></div>
+      </>}
+    </div>}
+    {id && <>
       <div className="space-y-3 rounded-2xl border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="status"><p className="font-medium">{busy ? "正在处理…" : run?.stage || "准备创作"}</p><p className="mt-1 text-sm text-muted-foreground">已生成 {run?.checkpoint.images.filter(image => image.assetId).length || 0} / {run?.checkpoint.images.length || "—"} 张{run?.status === "PARTIAL" ? " · 部分完成，请检查" : ""}</p></div>
+          <div role="status"><p className="font-medium">{busy ? "正在处理…" : run?.checkpoint.stage === "PLAN" && generating ? "正在生成文案…" : run?.stage || "准备创作"}</p>{!!run?.checkpoint.images.length && <p className="mt-1 text-sm text-muted-foreground">已生成 {run.checkpoint.images.filter(image => image.assetId).length} / {run.checkpoint.images.length} 张{run.status === "PARTIAL" ? " · 部分完成，请检查" : ""}</p>}</div>
           <div className="flex gap-2">{active ? <Button disabled={busy} variant="outline" onClick={() => control("cancel")}>停止</Button> : <>
             <Button disabled={busy} variant="outline" onClick={reset}>再创作一篇</Button>
-            {!run && <Button disabled={busy} onClick={() => void start()}>继续生成</Button>}
+            {!run && <Button disabled={busy} onClick={() => void start()}>生成文案</Button>}
             {canResume && <Button disabled={busy || run.draining || (requiresRetryConsent && !retryApproved)} onClick={resume}>
               {run.draining ? "等待请求收尾" : requiresRetryConsent ? "重试并继续" : "继续"}
             </Button>}
@@ -327,13 +346,21 @@ export function XiaohongshuQuickCreate({ initialProjectId, localPublisherEnabled
       {run?.error && !onlySingleRetry && <p className="text-sm text-muted-foreground">{run.error}</p>}
       {run?.status === "WAITING_INPUT" && <div className="space-y-3 rounded-2xl border p-5"><p className="font-medium">还需要一点信息</p>{run.checkpoint.questions?.map((q,i)=><p key={i} className="text-sm">{q.text}</p>)}<Textarea aria-label="补充信息" value={answer} onChange={e=>setAnswer(e.target.value)}/><div className="flex gap-2"><Button disabled={busy||!answer.trim()} onClick={()=>control("answers",{answer})}>回答并继续</Button>{!run.checkpoint.questions?.some(q=>q.blocking)&&<Button disabled={busy} variant="outline" onClick={()=>control("answers",{skip:true})}>按现有信息继续</Button>}<Link className="text-sm underline" href={`/projects/${id}/editor`}>补充图片</Link></div></div>}
       {!!project?.sections.length && <XiaohongshuGallery projectId={id} sections={project.sections} progress={imageDisplayProgress(run?.checkpoint.images || [], generating)} runActive={generating}/>}
-      {social && <div className="space-y-5 rounded-2xl border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={()=>copy(`${social.title}\n\n${social.caption}\n\n${tags}`)}>复制全部</Button></div><div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div><div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div><p className="text-sm text-muted-foreground">{tags}</p>{audit.length > 0 && <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">发布前核对</p><p className="mt-1 text-xs text-amber-900/80">这是本地编辑提示，不代表平台审核结果。</p><ul className="mt-2 list-disc space-y-1 pl-5">{audit.map((item, index) => <li key={`${item.kind}-${index}`}>{item.message}<span className="ml-1 text-xs text-amber-900/70">（{item.evidence}）</span></li>)}</ul></div>}</div>}
+      {social && (!waitingForCopy || audit.length > 0) && <div className="space-y-5 rounded-2xl border bg-card p-5">
+        {!waitingForCopy && <>
+          <div className="flex items-center justify-between"><h2 className="font-semibold">发布文案</h2><Button size="sm" variant="outline" onClick={() => copy(postCopy)}>复制全部</Button></div>
+          <div><p className="mb-2 text-xs text-muted-foreground">标题</p><p className="text-lg font-semibold">{social.title}</p></div>
+          <div><p className="mb-2 text-xs text-muted-foreground">正文</p><p className="whitespace-pre-wrap leading-7">{social.caption}</p></div>
+          <p className="text-sm text-muted-foreground">{tags}</p>
+        </>}
+        {audit.length > 0 && <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">发布前核对</p><p className="mt-1 text-xs text-amber-900/80">这是本地编辑提示，不代表平台审核结果。</p><ul className="mt-2 list-disc space-y-1 pl-5">{audit.map((item, index) => <li key={`${item.kind}-${index}`}>{item.message}<span className="ml-1 text-xs text-amber-900/70">（{item.evidence}）</span></li>)}</ul></div>}
+      </div>}
       {social && localPublisherEnabled && <XhsPublishPanel key={id} projectId={id} post={social} ready={run?.status === "COMPLETED" && !!project?.sections.length && project.sections.every(section => !!section.imageUrl)}/>}
       {social && (sourceChecks.length > 0 || similarPosts.length > 0 || (social.claimChecks?.length ?? 0) === 0) && <div className="space-y-3 rounded-xl border border-amber-300/70 bg-amber-50/70 p-4 text-sm text-amber-950"><p className="font-medium">素材出处与重复内容提示</p><p className="text-xs text-amber-900/80">本地编辑提示，不代表平台审核或原创度判定。</p>
          {sourceChecks.length > 0 ? <div className="space-y-2">{sourceChecks.map((item,index)=><div key={item.text+index} className="rounded-lg bg-white/70 p-3"><p>文案：{item.text}</p><p className="mt-1 text-xs">素材原文：{item.evidence || "未提供"}</p><p className="mt-1 text-xs">{item.message}</p></div>)}</div> : (social.claimChecks?.length ?? 0) === 0 && <p className="text-xs">没有逐句出处记录。请对照已核实素材，检查文案中的事实、体验和数字。</p>}
          {similarPosts.length > 0 && <div className="space-y-1 border-t border-amber-300/60 pt-3"><p className="font-medium">与近期笔记相似</p>{similarPosts.map(item=><p key={item.id} className="text-xs">{item.projectName} · {item.title} · 文本相似提示 {item.score}%</p>)}<p className="text-xs text-amber-900/80">可以围绕另一个真实问题补充新信息；相似度仅作提醒。</p></div>}
        </div>}
-        <p className="text-xs text-muted-foreground">文案与配图由 AI 生成，发布前请核对事实、文字和画面；发布配图时，请按小红书发布界面的要求标识 AI 生成内容。结果会保留在“我的作品”。</p>
+      {social && !waitingForCopy && <p className="text-xs text-muted-foreground">文案与配图由 AI 生成，发布前请核对事实、文字和画面；发布配图时，请按小红书发布界面的要求标识 AI 生成内容。结果会保留在“我的作品”。</p>}
     </>}
   </section>;
 }

@@ -1,6 +1,7 @@
 import { Agent } from "undici";
 
-const providerDispatcher = new Agent({ connect: { timeout: 30_000 } });
+export const providerConnectTimeoutMs = 120_000;
+const providerDispatcher = new Agent({ connect: { timeout: providerConnectTimeoutMs } });
 
 export function fetchProvider(input: string, init: RequestInit) {
   // Keep the caller's overall deadline and send a generation request only once.

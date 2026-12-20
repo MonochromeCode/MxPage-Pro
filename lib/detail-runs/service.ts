@@ -4,7 +4,7 @@ import { createV4DetailRun, controlV4DetailRun, getV4DetailRun } from "./service
 import { createV5DetailRun, controlV5DetailRun, getV5DetailRun, type V5Action } from "./service-v5";
 import { newWaitingStatuses } from "./v5/flow";
 
-const ACTIVE = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
+const ACTIVE = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_XHS_COPY", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
 
 export async function recoverInterruptedRuns(projectId: string) {
   await prisma.detailRun.updateMany({ where: { projectId, status: { in: ["PENDING", "RUNNING"] }, OR: [{ leaseUntil: { lt: new Date() } }, { leaseUntil: null }] }, data: { status: "INTERRUPTED", stage: "运行已中断，可继续", leaseToken: null, leaseUntil: null } });

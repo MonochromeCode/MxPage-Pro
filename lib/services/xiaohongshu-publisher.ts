@@ -2,21 +2,23 @@ import fs from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core";
 
 import { prisma } from "@/lib/db/prisma";
 import { visibleProjectsWhere } from "@/lib/services/project-visibility";
 import { env } from "@/lib/utils/env";
 import { canUseXhsPublisher } from "@/lib/services/xhs-publisher-access";
+import { XHS_CREATOR_URL } from "@/lib/services/xhs-creator-url";
+import { readOpenChromeEndpoint, resolveWindowsXhsBrowser } from "@/lib/services/xhs-windows-browser";
 import { findXhsPublishButton } from "@/lib/services/xhs-publish-button";
 import { normalizeXhsTopics, type XhsPublishStatus, xhsPublishContentHash, xhsPublishFailureStatus } from "@/lib/detail-runs/xhs-publish";
 import { assertXhsTopicsPresent, fillXhsTopics } from "@/lib/services/xhs-publish-topics";
-import { assertXhsDraftMatches, normalizeDraftText, readXhsDraft, readXhsDraftBody, readXhsImagePreviews, waitForXhsDraftImages, type XhsDraftSnapshot } from "@/lib/services/xhs-publish-draft";
+import { assertXhsDraftMatches, fillXhsDraftBody, normalizeDraftText, readXhsDraft, readXhsImagePreviews, waitForXhsDraftImages, type XhsDraftSnapshot } from "@/lib/services/xhs-publish-draft";
 
-const creatorUrl = new URL("https://creator.xiaohongshu.com/publish/publish?source=official&from=tab_switch&target=image");
+const creatorUrl = new URL(XHS_CREATOR_URL);
 type StoredState = { status: XhsPublishStatus; projectId?: string; contentHash?: string; updatedAt: string; message?: string };
 type DraftReview = { approvalId: string; scheduledSession?: string; title: Locator; editor: Locator; topics: string[]; snapshot: XhsDraftSnapshot; imageDigest: string };
-type Runtime = { context?: BrowserContext; page?: Page; preparedPage?: Page; draftReview?: DraftReview; state?: StoredState; busy: boolean };
+type Runtime = { context?: BrowserContext; openChrome?: Browser; executablePath?: string; page?: Page; preparedPage?: Page; draftReview?: DraftReview; state?: StoredState; busy: boolean };
 const runtime: Runtime = (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher ?? { busy: false };
 (globalThis as typeof globalThis & { __mxpageXhsPublisher?: Runtime }).__mxpageXhsPublisher = runtime;
 
@@ -47,18 +49,11 @@ async function loadState(): Promise<StoredState> {
     : stored;
   return runtime.state;
 }
-function profilePath() {
-  return path.join(env.APP_USER_DATA_DIR || path.join(os.homedir(), ".mxpage-pro"), "xiaohongshu", "browser-profile");
+function profilePath(profile: string) {
+  return path.join(env.APP_USER_DATA_DIR || path.join(os.homedir(), ".mxpage-pro"), "xiaohongshu", profile);
 }
 function chromeExecutableCandidates() {
   if (process.env.XHS_CHROME_EXECUTABLE) return [process.env.XHS_CHROME_EXECUTABLE];
-  if (process.platform === "win32") return [
-    path.join(process.env.PROGRAMFILES || "C:/Program Files", "Google/Chrome/Application/chrome.exe"),
-    path.join(process.env["PROGRAMFILES(X86)"] || "C:/Program Files (x86)", "Google/Chrome/Application/chrome.exe"),
-    path.join(process.env.LOCALAPPDATA || "C:/Users/Default/AppData/Local", "Google/Chrome/Application/chrome.exe"),
-    path.join(process.env.PROGRAMFILES || "C:/Program Files", "Microsoft/Edge/Application/msedge.exe"),
-    path.join(process.env["PROGRAMFILES(X86)"] || "C:/Program Files (x86)", "Microsoft/Edge/Application/msedge.exe"),
-  ];
   if (process.platform === "darwin") return [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -66,20 +61,45 @@ function chromeExecutableCandidates() {
   ];
   return ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
 }
-async function ensureBrowser() {
-  if (runtime.context && runtime.page && !runtime.page.isClosed()) return runtime.page;
+async function resolveBrowser() {
+  if (process.platform === "win32") return resolveWindowsXhsBrowser();
   const candidates = await Promise.all(chromeExecutableCandidates().map(async candidate => {
     try { await fs.access(candidate); return candidate; } catch { return null; }
   }));
   const executablePath = candidates.find((candidate): candidate is string => Boolean(candidate));
   if (!executablePath) throw new Error("没有找到 Chrome、Edge 或 Chromium。安装其中一个浏览器后再试。");
-  runtime.context = await chromium.launchPersistentContext(profilePath(), { executablePath, headless: false, viewport: null, args: ["--start-maximized"] });
-  runtime.page = runtime.context.pages()[0] ?? await runtime.context.newPage();
-  const page = runtime.page;
+  return { executablePath, profile: "browser-profile" };
+}
+async function ensureBrowser() {
+  const { executablePath, profile } = await resolveBrowser();
+  if (process.platform === "win32" && path.win32.basename(executablePath).toLowerCase() === "chrome.exe") {
+    const endpoint = await readOpenChromeEndpoint();
+    if (!runtime.openChrome?.isConnected()) {
+      runtime.openChrome = await chromium.connectOverCDP(endpoint, {
+        isLocal: true, noDefaults: true, timeout: 60000,
+      }).catch(() => {
+        throw new Error("未能连接已打开的 Chrome。请重试并在 Chrome 弹出连接请求时点「允许」。如果没有提示，请在 chrome://inspect/#remote-debugging 检查远程调试是否仍开启。");
+      });
+    }
+    const context = runtime.openChrome.contexts()[0];
+    if (!context) throw new Error("Chrome 没有可用的浏览窗口，请打开已登录小红书的 Chrome 后重试。");
+    const page = runtime.page;
+    if (page && page.context() === context && !page.isClosed() && isCreatorEditor(page)) return page;
+    runtime.page = watchCreatorPage(await context.newPage());
+    return runtime.page;
+  }
+  if (runtime.context && runtime.executablePath === executablePath && runtime.page && !runtime.page.isClosed()) return runtime.page;
+  await runtime.context?.close();
+  runtime.context = await chromium.launchPersistentContext(profilePath(profile), { executablePath, headless: false, viewport: null, args: ["--start-maximized"] });
+  runtime.executablePath = executablePath;
+  runtime.page = watchCreatorPage(runtime.context.pages()[0] ?? await runtime.context.newPage());
+  return runtime.page;
+}
+function watchCreatorPage(page: Page) {
   page.on("framenavigated", frame => {
     if (frame === page.mainFrame() && runtime.preparedPage === page) runtime.preparedPage = undefined;
   });
-  return runtime.page;
+  return page;
 }
 function isCreatorEditor(page: Page) {
   const url = new URL(page.url());
@@ -159,10 +179,9 @@ export async function prepareXhsPublish(input: { projectId: string; title: strin
     if ((await readXhsImagePreviews(page)).length) throw new Error("创作中心已存在配图，请先核对并清空旧草稿，或在创作中心手动发布。");
     await imageInput.setInputFiles(imagePaths, { timeout: 10000 });
     const titleField = page.locator('input[placeholder*="标题"], textarea[placeholder*="标题"]').first();
-    const bodyField = page.locator('.tiptap[contenteditable="true"], .ProseMirror[contenteditable="true"], textarea[placeholder*="正文"]').first();
+    const bodyField = page.locator('.tiptap[contenteditable="true"]:visible, .ProseMirror[contenteditable="true"]:visible, textarea[placeholder*="正文"]:visible').first();
     await titleField.fill(input.title.trim(), { timeout: 20000 });
-    await bodyField.fill(input.caption.trim(), { timeout: 10000 });
-    if (normalizeDraftText(await readXhsDraftBody(bodyField)) !== normalizeDraftText(input.caption)) throw new Error("创作中心未保留完整正文，请检查后重新准备发布。");
+    await fillXhsDraftBody(page, bodyField, input.caption);
     const topics = normalizeXhsTopics(input.hashtags);
     await fillXhsTopics(page, bodyField, topics);
     await assertXhsTopicsPresent(bodyField, topics);

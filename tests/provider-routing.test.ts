@@ -58,7 +58,7 @@ test("model discovery retries a timed-out read five times without using fallback
   t.mock.method(Date, "now", () => now);
   let status = 404;
   const mock = t.mock.method(globalThis, "fetch", async () => {
-    now += 30_001;
+    now += 120_001;
     return new Response("test response", { status });
   });
   const adapter = new OpenAICompatibleAdapter("https://routing.test/prefix", credentials.apiKey);

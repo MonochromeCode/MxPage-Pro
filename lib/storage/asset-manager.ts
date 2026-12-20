@@ -27,11 +27,6 @@ export async function ensureStorageScaffold() {
   ]);
 }
 
-function projectDir(projectId: string, kind: "uploads" | "generated" | "exports", sectionId?: string) {
-  const base = path.join(rootDir(), kind, projectId);
-  return sectionId ? path.join(base, sectionId) : base;
-}
-
 export async function saveUploadAsset(params: {
   projectId: string;
   type: AssetType;
@@ -57,7 +52,7 @@ export async function saveUploadAsset(params: {
   if (params.maxTotalBytes && (params.maxExistingBytes || 0) + params.fileBuffer.length > params.maxTotalBytes) throw new Error("每套原图总量不能超过 300MB，请分批上传。");
   await ensureStorageScaffold();
   const safeName = `${id || `${Date.now()}-${nanoid(6)}`}-${sanitizeFileName(params.fileName)}`;
-  const dir = projectDir(params.projectId, "uploads");
+  const dir = path.join(rootDir(), "uploads", params.projectId);
   await ensureDir(dir);
   const relativePath = path.join("uploads", params.projectId, safeName);
   await fs.writeFile(path.join(rootDir(), relativePath), params.fileBuffer);
@@ -84,6 +79,7 @@ export async function saveUploadAsset(params: {
 export async function saveGeneratedImage(params: {
   projectId: string;
   sectionId: string | null;
+  xiaohongshuWorkId?: string;
   prompt: string;
   source: {
     url?: string | null;
@@ -94,16 +90,20 @@ export async function saveGeneratedImage(params: {
   metadata?: Record<string, unknown>;
   persistAsset?: (data: Prisma.ProductAssetUncheckedCreateInput) => Promise<ProductAsset>;
 }) {
-  await ensureStorageScaffold();
-  const dir = projectDir(params.projectId, "generated", params.sectionId ?? "standalone");
-  await ensureDir(dir);
+  const { xiaohongshuWorkId } = params;
+  if (xiaohongshuWorkId !== undefined && !/^[a-z0-9-]{1,64}$/i.test(xiaohongshuWorkId)) {
+    throw new Error("无效的小红书作品编号。");
+  }
 
   const mimeType =
     params.source.svgText ? "image/svg+xml" : params.source.mimeType ?? "image/png";
   const ext = extFromMime(mimeType);
   const fileName = `${Date.now()}-${nanoid(6)}.${ext}`;
-  const relativePath = path.join("generated", params.projectId, params.sectionId ?? "standalone", fileName);
+  const workFolder = xiaohongshuWorkId ? `xhs-${xiaohongshuWorkId}` : params.projectId;
+  const relativePath = path.join("generated", workFolder, fileName);
   const absolutePath = path.join(rootDir(), relativePath);
+  await ensureStorageScaffold();
+  await ensureDir(path.dirname(absolutePath));
 
   if (params.source.svgText) {
     await fs.writeFile(absolutePath, params.source.svgText, "utf8");
@@ -127,6 +127,7 @@ export async function saveGeneratedImage(params: {
       metadata: {
         prompt: params.prompt,
         ...(params.metadata ?? {}),
+        ...(xiaohongshuWorkId ? { xiaohongshuWorkId } : {}),
       },
     };
   return params.persistAsset ? params.persistAsset(data) : prisma.productAsset.create({ data });

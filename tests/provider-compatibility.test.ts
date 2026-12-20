@@ -96,15 +96,15 @@ test("a slow probe can finish after 15 seconds and negotiations share the 60-sec
   });
   respond = () => {
     if (calls.length === 1) {
-      now += 20_000;
+      now += 80_000;
       return new Response("404 page not found", { status: 404 });
     }
     return completion();
   };
   assert.equal((await probe()).status, 200);
-  assert.deepEqual(budgets, [60_000, 40_000]);
+  assert.deepEqual(budgets, [120_000, 40_000]);
   respond = () => {
-    now += 60_000;
+    now += 120_000;
     return new Response("404 page not found", { status: 404 });
   };
   assert.equal((await probe()).status, 504);
@@ -128,7 +128,7 @@ test("a probe stalled while reading the body returns probe-specific feedback wit
   const { readApiResponse } = await import("../lib/utils/request-error");
   await assert.rejects(readApiResponse(response), error => {
     assert.equal((error as { code: string }).code, "PROVIDER_COMPATIBILITY_TIMEOUT");
-    assert.match((error as Error).message, /连接检查.*60 秒.*重新探测可能产生费用/);
+    assert.match((error as Error).message, /连接检查.*120 秒.*重新探测可能产生费用/);
     assert.doesNotMatch((error as Error).message, /任务详情/);
     return true;
   });

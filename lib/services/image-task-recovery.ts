@@ -79,7 +79,10 @@ export async function queryImageTask(taskId: string) {
         beforeSubmit: async () => { throw new Error("恢复操作只允许查询已有任务。"); },
       });
       await prisma.$transaction(owned);
-      asset = await saveGeneratedImage({ projectId: initial.projectId, sectionId: initial.sectionId, prompt: recovery.prompt, source: result, metadata: { ...recovery.metadata, usedModel: recovery.model, recoveryTaskId: taskId } });
+      const xiaohongshuWorkId = initial.taskType === "XHS_GENERATE" && input.workflow === "image-operation-v1"
+        ? input.xiaohongshuWorkId ?? input.parentTaskId ?? taskId
+        : undefined;
+      asset = await saveGeneratedImage({ projectId: initial.projectId, sectionId: initial.sectionId, xiaohongshuWorkId, prompt: recovery.prompt, source: result, metadata: { ...recovery.metadata, usedModel: recovery.model, recoveryTaskId: taskId } });
     }
     return await prisma.$transaction(async tx => {
       const { task, saved } = await owned(tx);

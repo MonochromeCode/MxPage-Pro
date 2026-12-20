@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Loader2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { scheduleTimestamp, xhsScheduleRequest } from "./xhs-schedule-client";
 import { auditXhsPost } from "@/lib/detail-runs/xhs-copy-audit";
 import { readXhsLocalDraft, writeXhsLocalDraft, type XhsLocalDraft } from "@/lib/services/xhs-local-draft";
+import { XHS_CREATOR_URL } from "@/lib/services/xhs-creator-url";
 
 type PublishStatus = "idle" | "login_required" | "draft_ready" | "submitting" | "published" | "uncertain" | "failed";
 type PublishState = { status: PublishStatus; projectId?: string; contentHash?: string; browserAttached?: boolean; message?: string };
@@ -34,6 +35,7 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
   const [confirmed, setConfirmed] = useState(false);
   const [verifiedNotPublished, setVerifiedNotPublished] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState("");
   const [publishTime, setPublishTime] = useState("");
   const [scheduleMessage, setScheduleMessage] = useState("");
@@ -88,6 +90,7 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
     } finally { setBusy(false); }
   }
   async function prepare() {
+    setPreparing(true);
     try {
       const next = await send({ action: "prepare", projectId, title, caption, hashtags: tags });
       setState(next);
@@ -96,6 +99,7 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
       setConfirmed(false);
       setVerifiedNotPublished(false);
     } catch { /* Error is shown in the panel. */ }
+    finally { setPreparing(false); }
   }
   async function publish() {
     if (!canConfirm || !confirmed) return;
@@ -135,7 +139,7 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
         <header className="flex items-start justify-between gap-4 border-b px-5 py-4">
           <div>
             <Dialog.Title className="text-lg font-semibold">发布到小红书</Dialog.Title>
-            <Dialog.Description className="mt-1 text-sm text-muted-foreground">打开创作中心，检查文案、话题和配图是否填对。首次使用请先登录。检查完，回到这里点「确认发布」。</Dialog.Description>
+            <Dialog.Description className="mt-1 text-sm text-muted-foreground">Windows 默认浏览器为 Chrome 时，自动填稿在已打开的 Chrome 中新建标签页，并沿用登录状态。首次连接需在 Chrome 中允许。核对草稿后，回到这里点「确认发布」。</Dialog.Description>
           </div>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="sm" className="h-9 w-9 shrink-0 p-0" disabled={busy} aria-label="关闭发布窗口"><X className="h-4 w-4"/></Button></Dialog.Close>
         </header>
@@ -150,9 +154,9 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
               <p className="text-xs text-muted-foreground">按当前标题、正文和话题检查。本地提示供人工核对，不拦截发布。</p>
               {audit.length ? <ul className="list-disc space-y-1 pl-5">{audit.map((issue, i) => <li key={`${issue.kind}-${i}`}>{issue.message}<span className="break-words text-xs text-muted-foreground">（{issue.evidence}）</span></li>)}</ul> : <p className="text-xs text-muted-foreground">未发现常见问题，请再核对事实和配图。</p>}
             </div>
-            {state.message && <p role="status" className="text-sm">{state.message}</p>}
+            {state.message && (state.status !== "draft_ready" || state.browserAttached) && <p role="status" className="text-sm">{state.message}</p>}
             {scheduleMessage && <p role="status" className="text-sm">{scheduleMessage}</p>}
-            {state.status === "draft_ready" && !state.browserAttached && <p className="text-sm text-amber-800">应用重启后，原浏览器草稿不能直接提交。重新准备只会填入内容，不会发布。</p>}
+            {state.status === "draft_ready" && !state.browserAttached && <p className="text-sm text-amber-800">填稿连接已断开。请再点「打开创作中心并填入内容」，看到 Chrome 的连接请求时点「允许」。</p>}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             {!ready && <p className="text-xs text-muted-foreground">配图全部生成完成后才能准备发布。</p>}
             {canConfirm && <div className="space-y-3 rounded-xl bg-muted/40 p-4"><p className="text-sm">请核对登录账号和图片顺序，并按创作中心的要求标识 AI 生成内容。</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)}/>我已检查创作中心里的账号、标题、正文、标签和配图。</label>
@@ -164,6 +168,8 @@ function ProjectPublishPanel({ projectId, post, ready }: { projectId: string; po
           </fieldset>
         </div>
         <footer className="flex flex-wrap justify-end gap-2 border-t px-5 py-4">
+          {preparing && <p role="status" className="w-full text-sm text-muted-foreground">正在连接浏览器并准备草稿。若 Chrome 弹出连接请求，请点「允许」。</p>}
+          <a className={buttonVariants({ variant: "outline" })} href={XHS_CREATOR_URL} target="_blank" rel="noopener noreferrer">用系统浏览器打开</a>
           <Dialog.Close asChild><Button type="button" variant="outline" disabled={busy}>关闭</Button></Dialog.Close>
           {ready && state.status !== "uncertain" && (
             <Button type="button" disabled={busy || state.status === "submitting" || (canConfirm ? !confirmed : !title.trim() || !caption.trim())} onClick={canConfirm ? publish : prepare}>

@@ -474,6 +474,28 @@ for (const [heroCount, detailCount] of [[3, 0], [0, 1], [0, 4], [1, 0]]) test(`s
   assert.equal(calls.length, countBefore);
 });
 
+test("Interactive XHS saves copy and waits for Next before dispatching visual work", async () => {
+  const project = await db.project.create({ data: { name: "XHS copy preview", description: "桌面整理，只生成1张图", platform: "xiaohongshu", style: "generic_clean" } });
+  const post = { title: "桌面留白", caption: "收好线材，归位文具，留出工作区。", hashtags: ["桌面整理", "生活", "收纳"], language: "zh-CN", claimChecks: [] };
+  respond = async call => call.kind === "PLAN" ? completion({ ...plan(0, 1), contentCoverage: [], post }) : success(call);
+  const input = { mode: "xhs", idempotencyKey: randomUUID(), reviewXhsCopy: true, quality: "low" };
+  const created = await runtime.runWithProviderCredentials(credentials, () => service.createV4DetailRun(project.id, input, credentials));
+  const waiting = await settled(created!.id);
+  assert.equal(waiting.status, "WAITING_XHS_COPY");
+  const saved = await db.project.findUniqueOrThrow({ where: { id: project.id } });
+  assert.deepEqual((saved.modelSnapshot as { socialPost: unknown }).socialPost, post);
+  assert.equal(await db.pageSection.count({ where: { projectId: project.id } }), 0);
+  await assert.rejects(resume(project.id, waiting.id), /下一步/);
+  assert.deepEqual(calls.map(call => call.kind), ["PLAN"]);
+  const confirm = () => runtime.runWithProviderCredentials(credentials, () => service.controlV4DetailRun(project.id, waiting.id, "resume", { confirmXhsCopy: true }, credentials));
+  await confirm();
+  await confirm();
+  const completed = await settled(waiting.id);
+  assert.equal(completed.status, "COMPLETED");
+  assert.ok(cpOf(completed).xhsCopyApprovedAt);
+  assert.deepEqual(calls.map(call => call.kind), ["PLAN", "ART_DIRECTION", "GENERATE"]);
+});
+
 test("XHS freezes the requested single portrait card, saves post copy and resumes without resubmission", async () => {
   const project = await db.project.create({ data: { name: "XHS acceptance", description: "桌面整理，只生成1张图", platform: "xiaohongshu", style: "generic_clean" } });
   const post = { title: "桌面留白", caption: "收好线材，归位文具，留出工作区。", hashtags: ["桌面整理", "生活", "收纳"], language: "zh-CN", claimChecks: [] };

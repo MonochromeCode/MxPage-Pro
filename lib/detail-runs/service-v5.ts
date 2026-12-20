@@ -24,7 +24,7 @@ import { matchesConflictFact, sourceConflictKey, sourceFieldSchema, sourceRegion
 import { missingFieldLabel } from "./v5/recognition-gaps";
 import { productSearchTerms } from "./v5/product-web-search";
 
-const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
+const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_XHS_COPY", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL",...newWaitingStatuses];
 export type V5Action = "answers" | "suggestions" | "search-product" | "read-source" | "skip-source-read" | "resume" | "cancel" | "save-prompts" | "confirm-prompts" | "approve-samples" | "revise-samples" | "sample-feedback" | "save-layout" | "revise-plan" | "generate-identity" | "revise-identity" | "approve-identity" | "approve-strategy" | "save-direction" | "approve-design";
 const mutation = z.object({ revision: z.number().int().nonnegative(), confirmationId: z.string().uuid() });
 function assertImageCopy(prompt: string, direction: V5Checkpoint["directions"][number], index: number) {

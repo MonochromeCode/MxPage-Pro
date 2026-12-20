@@ -6,7 +6,7 @@ import { resolveImageModel, resolveImageProtocol, type ImageSettings } from "@/l
 import { generateEvoLinkImage } from "./evolink-image";
 import { closeAiDallEProfile } from "../closeai-catalog";
 import { isModelReadTimeout, retryModelRead, modelReadRetries } from "../read-retry";
-import { fetchProvider } from "../provider-fetch";
+import { fetchProvider, providerConnectTimeoutMs } from "../provider-fetch";
 
 import type {
   AiMonitorContext,
@@ -358,7 +358,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const timeout = () => {
       if (options?.discoveryDeadline === undefined) return timeoutMs;
       const remaining = options.discoveryDeadline - Date.now();
-      if (remaining <= 0) throw new Error("Provider model discovery timed out after 30000ms");
+      if (remaining <= 0) throw new Error(`Provider model discovery timed out after ${providerConnectTimeoutMs}ms`);
       return remaining;
     };
     const canFallback = (status: number, body: string) => options?.discoveryDeadline !== undefined
@@ -640,7 +640,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   private async readModelCatalog(signal?: AbortSignal) {
     // Read-only discovery may try another documented endpoint after 404/405.
     // Auth errors, timeouts and accepted responses never trigger a fallback.
-    const discoveryTimeoutMs = 30_000;
+    const discoveryTimeoutMs = providerConnectTimeoutMs;
     const discoveryDeadline = Date.now() + discoveryTimeoutMs;
     const headers = { "x-api-key": this.apiKey, "anthropic-version": "2023-06-01", "x-goog-api-key": this.apiKey };
     const init = { method: "GET", headers, signal };
@@ -651,7 +651,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       : await this.requestRaw("/models", init, discoveryTimeoutMs, undefined, { discoveryDeadline });
     if (!nativeOrigin && [404, 405].includes(response.status)) {
       const remaining = discoveryDeadline - Date.now();
-      if (remaining <= 0) throw new Error("Provider model discovery timed out after 30000ms");
+      if (remaining <= 0) throw new Error(`Provider model discovery timed out after ${discoveryTimeoutMs}ms`);
       response = await this.fetchRaw(nativeUrl, init, undefined, remaining);
     }
     if (!response.ok) throw Object.assign(new Error(`Provider model discovery failed (${response.status})`), {

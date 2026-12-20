@@ -37,7 +37,7 @@ import { incompleteSupplementalEstimates, missingFieldSchema, normalizeSupplemen
 import { buildPageSetStrategy, CATEGORY_PROFILE_VERSION, compilePagePatternRules, PAGE_PATTERN_VERSION, normalizePageCategory, type PageSetStrategy } from "./page-patterns";
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL"];
+const active = ["PENDING", "RUNNING", "WAITING_INPUT", "WAITING_XHS_COPY", "WAITING_PROMPTS", "WAITING_SAMPLE_APPROVAL"];
 const SKIP_INPUT_PREFIX = "按现有信息继续；";
 const INPUT_STAGE_LABEL = "请确认商品补充信息";
 const SUGGESTION_TASK = "只生成三个逐题弹窗的问题及每题三个具体候选答案，不重做商品规划。questions[].fields 使用 requiredFields 中的原始字段 ID，合并分组时也必须包含所有原始 ID；补充的商品场景或人群问题可使用新字段 ID。";
@@ -69,6 +69,7 @@ const setReviewSchema = z.object({ passed: z.boolean(), issues: z.array(z.object
 
 type RequestProgress = { state: "running" | "completed" | "uncertain" | "rejected"; requestId: string; error?: string; failureCode?: string; resultSource?: { url: string; mimeType?: string | null }; upstreamTask?: UpstreamImageTask };
 export type V4Checkpoint = {
+  xhsCopyApprovedAt?: string;
   pagePatternVersion?: string;
   categoryProfileVersion?: string;
   pageSetStrategy?: PageSetStrategy;
@@ -147,7 +148,7 @@ export async function getV4DetailRun(projectId: string, runId?: string) {
     const requiredFields = [...new Set([...(checkpoint.plan?.missingFields || []).map(field => field.field), ...incompleteSupplementalEstimates(checkpoint.confirmedSupplementalAnswers).flatMap(answer => answer.fields)])];
     safeCheckpoint.supplementalQuestionIssue = supplementalQuestionIssues(normalizeSupplementalQuestions(checkpoint.questions), requiredFields) || undefined;
   }
-  return { id: run.id, projectId, status: displayComplete ? "COMPLETED" : run.status, stage: displayComplete ? "图片生成已完成" : run.stage, input: run.input, checkpoint: json(safeCheckpoint), error: !displayComplete && !resolvedReviewError && run.error ? requestErrorMessage({ message: run.error }) : null, createdAt: run.createdAt, updatedAt: run.updatedAt, draining: run.status === "CANCELED" && !!run.leaseToken && !!run.leaseUntil && run.leaseUntil.getTime() > Date.now() };
+  return { id: run.id, projectId, status: displayComplete ? "COMPLETED" : run.status, stage: displayComplete ? "图片生成已完成" : run.stage, input: run.input, checkpoint: json(safeCheckpoint), error: !displayComplete && !resolvedReviewError && run.error ? requestErrorMessage({ message: run.error }) : null, createdAt: run.createdAt, updatedAt: run.updatedAt, draining: (run.status === "CANCELED" || run.status === "WAITING_XHS_COPY") && !idle };
 }
 
 export async function createV4DetailRun(projectId: string, raw: unknown, credentials: RequestProviderCredentials) {
@@ -266,6 +267,12 @@ export async function controlV4DetailRun(projectId: string, runId: string, actio
   }
   if (run.status === "COMPLETED") return getV4DetailRun(projectId, runId);
   if (run.status === "WAITING_PROMPTS") throw new PromptReviewConflict("请先预览并确认每页提示词，再开始生成图片。");
+  if (run.status === "WAITING_XHS_COPY") {
+    if (action !== "resume" || (raw as { confirmXhsCopy?: unknown } | null)?.confirmXhsCopy !== true || !cp.plan?.post) {
+      throw new PromptReviewConflict("请先查看文案并点击「下一步」，再开始生成配图。");
+    }
+    cp.xhsCopyApprovedAt = new Date().toISOString();
+  }
   if (action === "resume" && run.status === "WAITING_INPUT") throw new Error("请先提交补充信息或选择按现有信息继续。");
   if (await prisma.detailRun.findFirst({ where: { projectId, id: { not: runId }, OR: [{ status: { in: active } }, { leaseToken: { not: null }, leaseUntil: { gt: new Date() } }] } })) throw new Error("该项目还有其他任务在运行。");
   const legacyRequests = !cp.requests;
@@ -543,13 +550,23 @@ async function executeV4(runId: string) {
     cp.plan = plan;
     // Unselected suggestions must never enter visual direction or image prompts.
     plan.missingFields = plan.missingFields.map(field => ({ ...field, options: [] }));
+    if (input.mode === "xhs" && plan.post) {
+      const waitForCopy = input.reviewXhsCopy && !cp.xhsCopyApprovedAt;
+      if (waitForCopy) {
+        cp.stage = "WAITING_XHS_COPY";
+        cp.taskTiming = touchTiming(cp.taskTiming!, true);
+        if (cp.timings.PLAN) cp.timings.PLAN.finishedAt = new Date().toISOString();
+      }
+      await lease.transaction(async tx => {
+        const latest = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { modelSnapshot: true } });
+        await tx.project.update({ where: { id: projectId }, data: { modelSnapshot: json({ ...(latest.modelSnapshot as object || {}), socialPost: plan.post }) } });
+        if (waitForCopy) await tx.detailRun.update({ where: { id: runId }, data: { status: "WAITING_XHS_COPY", stage: "文案已生成，等待下一步", error: null, checkpoint: json(cp) } });
+      });
+      if (waitForCopy) return;
+    }
     // Stable section IDs are part of the checkpoint. Never delete/recreate them on resume.
     const plannedSections = plan.sections;
     await lease.transaction(async tx => {
-      if (input.mode === "xhs" && plan.post) {
-        const latest = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { modelSnapshot: true } });
-        await tx.project.update({ where: { id: projectId }, data: { modelSnapshot: json({ ...(latest.modelSnapshot as object || {}), socialPost: plan.post }) } });
-      }
       for (const [index, section] of plannedSections.entries()) await tx.pageSection.upsert({
         where: { projectId_sectionKey: { projectId, sectionKey: `v4-${index}` } },
         update: {},

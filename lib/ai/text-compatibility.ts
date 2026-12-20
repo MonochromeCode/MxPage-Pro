@@ -1,13 +1,14 @@
 import { z } from "zod";
+import { providerConnectTimeoutMs } from "./provider-fetch";
 import { callText } from "./text-transport";
 import { nativePathPrefix, textProtocolOrder, type ResolvedTextSettings, type TextProtocol } from "./text-protocol";
 
 const probeImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAMUlEQVRIie3QMQ0AAAjAMPybBgm7+FoDSzb7bASKRcmiZFGyKFmULEoWJYuSRel90QGLVfSmL9cHVAAAAABJRU5ErkJggg==";
 
-const probeTimeoutMs = 60_000;
+const probeTimeoutMs = providerConnectTimeoutMs;
 
 function probeTimeoutError() {
-  return Object.assign(new Error("模型连接检查在 60 秒内未收到完整结果。请先核对服务商的调用记录，再决定是否重新探测。重新探测可能产生费用。"), {
+  return Object.assign(new Error(`模型连接检查在 ${probeTimeoutMs / 1000} 秒内未收到完整结果。请先核对服务商的调用记录，再决定是否重新探测。重新探测可能产生费用。`), {
     name: "TimeoutError", code: "PROVIDER_COMPATIBILITY_TIMEOUT",
   });
 }

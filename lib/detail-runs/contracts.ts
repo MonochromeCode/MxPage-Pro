@@ -25,6 +25,7 @@ export const detailRunInputSchema = z.object({
   heroCount: z.number().int().min(HERO_MIN).max(HERO_MAX).default(4),
   detailCount: z.number().int().min(DETAIL_MIN).max(DETAIL_MAX).default(6),
   mode: z.enum(["create", "xhs", "edit", "regenerate", "translate"]).default("create"),
+  reviewXhsCopy: z.boolean().optional(),
   sectionId: z.string().optional(),
   instruction: z.string().trim().max(4000).default(""),
 }).refine(value => hasOutputImages(value.heroCount, value.detailCount), { message: OUTPUT_COUNT_ERROR, path: ["heroCount"] });

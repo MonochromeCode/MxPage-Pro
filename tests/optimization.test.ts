@@ -150,6 +150,37 @@ test("query-only recovery saves once, preserves original model and is idempotent
   await runtime.runWithProviderCredentials(credential, () => recover.queryImageTask(task.id));
   assert.equal(requests.length, count); assert.equal(await db.sectionVersion.count({ where: { sectionId } }), versionCount);
 });
+test("generated images share a project folder across pages and remain accessible by their saved paths", async () => {
+  assert.equal(process.env.STORAGE_ROOT, path.join(directory, "storage"));
+  assert.ok(process.env.DATABASE_URL?.includes(path.basename(directory)));
+  const { saveGeneratedImage, readStorageFile } = await import("../lib/storage/asset-manager");
+  const onPage = await saveGeneratedImage({ projectId, sectionId, prompt: "Page", source: { b64Json: png } });
+  const standalone = await saveGeneratedImage({ projectId, sectionId: null, prompt: "Standalone", source: { b64Json: png } });
+  assert.equal(onPage.sectionId, sectionId);
+  assert.equal(path.dirname(onPage.filePath), path.join("generated", projectId));
+  assert.equal(path.dirname(standalone.filePath), path.dirname(onPage.filePath));
+  const oldPath = path.join("generated", projectId, sectionId, "old.png");
+  await mkdir(path.join(directory, "storage", path.dirname(oldPath)), { recursive: true });
+  const bytes = Buffer.from(png, "base64");
+  await writeFile(path.join(directory, "storage", oldPath), bytes);
+  for (const filePath of [onPage.filePath, standalone.filePath, oldPath]) {
+    assert.deepEqual(await readStorageFile(filePath), bytes);
+  }
+});
+
+test("query-only recovery saves a Xiaohongshu image in the work folder", async () => {
+  const task = await pendingTask();
+  await db.generationTask.update({ where: { id: task.id }, data: {
+    sectionId: null,
+    taskType: "XHS_GENERATE",
+    inputPayload: { providerSnapshot: snapshot, workflow: "image-operation-v1", parentTaskId: "parent-task", xiaohongshuWorkId: "original-work" },
+  } });
+  const recovered = await runtime.runWithProviderCredentials(credential, () => recover.queryImageTask(task.id));
+  const { imageAssetId } = recovered.outputPayload as { imageAssetId: string };
+  const asset = await db.productAsset.findUniqueOrThrow({ where: { id: imageAssetId } });
+  assert.equal(path.dirname(asset.filePath), path.join("generated", "xhs-original-work"));
+});
+
 test("late recovered image cannot replace a newer current version", async () => {
   const before = await db.pageSection.findUniqueOrThrow({ where: { id: sectionId } });
   const task = await pendingTask();
@@ -223,11 +254,17 @@ test("Xiaohongshu saves generated files locally and can edit that stored image w
     { modelId: "text-original", capabilities: { text: true, vision: true }, isDefaultPlanning: true },
     { modelId: "image-original", capabilities: { image_gen: true, image_edit: true }, isDefaultHeroImage: true, isDefaultImageEdit: true },
   ] };
-  const plan = xiaohongshuPlanSchema.parse({ topic: "Mock", pages: [{ pageNumber: 1, title: "Original", imagePrompt: "test image" }] });
+  const plan = xiaohongshuPlanSchema.parse({ topic: "Mock", pages: [
+    { pageNumber: 1, title: "Original", imagePrompt: "test image" },
+    { pageNumber: 2, title: "Second page", imagePrompt: "another test image" },
+  ] });
   const images = await runtime.runWithProviderCredentials({ ...credential, providerSnapshot }, () => generateXiaohongshuImages(plan));
-  assert.ok(images[0].imageUrl.startsWith("/api/files/")); assert.deepEqual(ids, ["image-original"]);
+  assert.ok(images[0].imageUrl.startsWith("/api/files/generated/xhs-"));
+  assert.equal(path.posix.dirname(images[1].imageUrl), path.posix.dirname(images[0].imageUrl));
+  assert.deepEqual(ids, ["image-original", "image-original"]);
   const edited = await runtime.runWithProviderCredentials({ ...credential, providerSnapshot }, () => editXiaohongshuImage({ imageUrl: images[0].imageUrl, prompt: "Keep the product" }));
-  assert.ok(edited.imageUrl.startsWith("/api/files/")); assert.notEqual(edited.imageUrl, images[0].imageUrl);
+  assert.equal(path.posix.dirname(edited.imageUrl), path.posix.dirname(images[0].imageUrl));
+  assert.notEqual(edited.imageUrl, images[0].imageUrl);
   assert.equal(edited.model, "image-original");
 });
 

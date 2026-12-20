@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { selectModel } from "@/lib/ai/model-selection";
 import { publishableImageCopy, visibleImageCopyRule } from "@/lib/ai/prompts/image-copy";
 import path from "node:path";
@@ -12,22 +13,22 @@ import { assetPublicUrl, readStorageFile, saveGeneratedImage } from "@/lib/stora
 import type { ImageTaskLifecycle } from "@/lib/ai/provider-client";
 
 async function resolveStoredImage(image: string) {
-  if (!image.startsWith("/api/files/")) return image;
+  if (!image.startsWith("/api/files/")) return { dataUrl: image };
   const relative = image.slice("/api/files/".length);
   const asset = await prisma.productAsset.findFirst({ where: { filePath: { in: [relative, relative.split("/").join(path.sep)] } } });
   if (!asset || assetPublicUrl(asset) !== image || !asset.mimeType?.startsWith("image/")) throw new Error("找不到原图片文件，请重新选择图片。");
-  return `data:${asset.mimeType};base64,${(await readStorageFile(asset.filePath)).toString("base64")}`;
+  return { dataUrl: `data:${asset.mimeType};base64,${(await readStorageFile(asset.filePath)).toString("base64")}`, asset };
 }
 
-async function storedXhsImage(provider: Awaited<ReturnType<typeof getProviderAdapter>>["provider"], model: string, prompt: string, title: string, pageNumber: number | undefined, execute: (lifecycle: ImageTaskLifecycle) => Promise<ImageGenerationResult>, parentTaskId?: string) {
+async function storedXhsImage(provider: Awaited<ReturnType<typeof getProviderAdapter>>["provider"], model: string, prompt: string, title: string, pageNumber: number | undefined, execute: (lifecycle: ImageTaskLifecycle) => Promise<ImageGenerationResult>, xiaohongshuWorkId: string, parentTaskId?: string) {
   const project = await prisma.$transaction(async tx => await tx.project.findFirst({ where: { platform: "__mxpage_system_task__" } })
     ?? await tx.project.create({ data: { name: "MxPage 系统任务", platform: "__mxpage_system_task__", style: "system" } }));
-  const task = await createTask({ projectId: project.id, taskType: "XHS_GENERATE", inputPayload: { workflow: "image-operation-v1", providerSnapshot: snapshotProvider(provider), modelId: model, parentTaskId } });
+  const task = await createTask({ projectId: project.id, taskType: "XHS_GENERATE", inputPayload: { workflow: "image-operation-v1", providerSnapshot: snapshotProvider(provider), modelId: model, parentTaskId, xiaohongshuWorkId } });
   await prepareImageRecovery(task.id, { model, prompt, title, pageNumber, copy: "", baseImageAssetId: null });
   try {
     const lifecycle = imageTaskLifecycle(task.id);
     const result = await trackedImageRequest(task.id, () => execute({ ...lifecycle, beforeSubmit: async () => { if (parentTaskId) await assertTaskNotCanceled(parentTaskId); await lifecycle.beforeSubmit?.(); } }));
-    const asset = await saveGeneratedImage({ projectId: project.id, sectionId: null, prompt, source: result, metadata: { usedModel: model, recoveryTaskId: task.id, title, pageNumber } });
+    const asset = await saveGeneratedImage({ projectId: project.id, sectionId: null, xiaohongshuWorkId, prompt, source: result, metadata: { usedModel: model, recoveryTaskId: task.id, title, pageNumber } });
     await completeTask(task.id, { imageAssetId: asset.id, imageUrl: assetPublicUrl(asset), usedModel: model });
     return { ...result, url: assetPublicUrl(asset)!, b64Json: undefined };
   } catch (error) {
@@ -357,7 +358,8 @@ export async function generateXiaohongshuImages(
   referenceImages: string[] = [],
   options: GenerateXiaohongshuOptions = {},
 ) {
-  referenceImages = await Promise.all(referenceImages.map(resolveStoredImage));
+  referenceImages = await Promise.all(referenceImages.map(async image => (await resolveStoredImage(image)).dataUrl));
+  const xiaohongshuWorkId = options.parentTaskId ?? randomUUID();
   const imageAspectRatio = normalizeAspectRatio(options.imageAspectRatio);
   const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "image_gen" });
   const models = getImageGenerationModels(provider);
@@ -407,7 +409,7 @@ export async function generateXiaohongshuImages(
           monitor: {
             operation: "xiaohongshu_image_generate",
           },
-        }), options.parentTaskId),
+        }), xiaohongshuWorkId, options.parentTaskId),
       "当前没有可用的小红书图像生成模型。",
     );
 
@@ -430,7 +432,16 @@ export async function editXiaohongshuImage(input: {
   prompt: string;
   page?: XiaohongshuPlan["pages"][number] | null;
 } & EditXiaohongshuOptions) {
-  const sourceImage = await resolveStoredImage(input.imageUrl);
+  const { dataUrl: sourceImage, asset: sourceAsset } = await resolveStoredImage(input.imageUrl);
+  const metadata = sourceAsset?.metadata as { xiaohongshuWorkId?: string; recoveryTaskId?: string } | null;
+  let xiaohongshuWorkId = metadata?.xiaohongshuWorkId;
+  if (!xiaohongshuWorkId && metadata?.recoveryTaskId) {
+    const sourceTask = await prisma.generationTask.findUnique({ where: { id: metadata.recoveryTaskId } });
+    if (sourceTask?.taskType === "XHS_GENERATE") {
+      xiaohongshuWorkId = (sourceTask.inputPayload as { parentTaskId?: string } | null)?.parentTaskId;
+    }
+  }
+  xiaohongshuWorkId ??= sourceAsset?.id ?? randomUUID();
   const imageAspectRatio = normalizeAspectRatio(input.imageAspectRatio);
   const { provider, adapter } = await getProviderAdapter(undefined, undefined, { type: "image_edit" });
   const models = getImageEditModels(provider);
@@ -474,7 +485,7 @@ export async function editXiaohongshuImage(input: {
         monitor: {
           operation: "xiaohongshu_image_edit",
         },
-      })),
+      }), xiaohongshuWorkId),
     "当前没有可用的小红书图像编辑模型。",
   );
 

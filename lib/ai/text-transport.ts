@@ -6,6 +6,8 @@ import type { AiMonitorContext } from "./provider-client";
 import { normalizeOpenAiBaseUrl, resolvedTextSettings, textEndpoint, type TextSettings } from "./text-protocol";
 import { nativeCompletion, nativeHeaders, nativeRequest, textHeaders } from "./native-text";
 import { withNaturalWritingPolicy } from "./prompts/natural-writing";
+import { fetchProvider } from "./provider-fetch";
+import { networkErrorCode } from "@/lib/utils/network-error";
 export type TextCall = TextSettings & {
   apiKey: string; baseUrl: string; model: string; system: string; input: string;
   images?: string[]; schema?: z.ZodType; normalizeResponse?: (raw:unknown)=>unknown; timeoutMs: number; timeoutError?: () => Error; requestId?: string;
@@ -93,9 +95,9 @@ export async function callText(input: TextCall) {
   const started = Date.now();
   const timeout = AbortSignal.timeout(input.timeoutMs);
   const signal = input.signal ? AbortSignal.any([timeout, input.signal]) : timeout;
-  let response: Response | undefined, body = "", payload: any, failure: unknown;
+  let response: Response | undefined, body = "", payload: any, failure: unknown, success = false;
   try {
-    response = await fetch(endpoint, { method: "POST", redirect: "error", headers: { ...(input.monitor?.operation === "provider_connection_probe" ? { ...nativeHeaders("anthropic_messages", input.apiKey), ...nativeHeaders("gemini_native", input.apiKey) } : {}), ...textHeaders(input.baseUrl, protocol, input.apiKey), "Content-Type": "application/json", Accept: protocol === "responses" ? "text/event-stream, application/json" : "application/json" }, body: JSON.stringify(request), signal });
+    response = await fetchProvider(endpoint, { method: "POST", redirect: "error", headers: { ...(input.monitor?.operation === "provider_connection_probe" ? { ...nativeHeaders("anthropic_messages", input.apiKey), ...nativeHeaders("gemini_native", input.apiKey) } : {}), ...textHeaders(input.baseUrl, protocol, input.apiKey), "Content-Type": "application/json", Accept: protocol === "responses" ? "text/event-stream, application/json" : "application/json" }, body: JSON.stringify(request), signal });
     body = await response.text();
     if (!response.ok) {
       let upstream: { message?: string; code?: string; param?: string } = {};
@@ -108,6 +110,7 @@ export async function callText(input: TextCall) {
     payload = result.payload;
     const raw:unknown = input.schema ? JSON.parse(result.text) : undefined;
     const parsed = input.schema?.parse(input.normalizeResponse ? input.normalizeResponse(raw) : raw);
+    success = true;
     return { text: result.text, parsed };
   } catch (error) {
     failure = timeout.aborted && !input.signal?.aborted
@@ -121,9 +124,10 @@ export async function callText(input: TextCall) {
       providerBaseUrl: baseUrl, endpoint, finalEndpoint: response?.url || endpoint, method: "POST", model: input.model,
       protocol, upstreamModel: typeof payload?.model === "string" ? payload.model : null,
       ...input.monitor, operation: input.monitor?.operation || "workflow_structured", category: "chat",
-      statusCode: response?.status || 0, durationMs: Date.now() - started, success: !failure,
+      statusCode: response?.status || 0, durationMs: Date.now() - started, success,
       requestBytes: Buffer.byteLength(JSON.stringify(request)), responseBytes: Buffer.byteLength(body), requestBody: request,
-      responseBody: payload ? JSON.stringify(payload) : body, errorMessage: failure instanceof Error ? failure.message : null,
+      responseBody: payload ? JSON.stringify(payload) : body,
+      errorMessage: networkErrorCode(failure) ?? (failure instanceof Error ? failure.message : null),
     }).catch(() => undefined);
   }
 }

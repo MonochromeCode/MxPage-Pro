@@ -63,6 +63,6 @@ Projects, assets, and progress stay on your device. Images and text needed for m
 
 MxPage-Pro is an independently maintained fork of [MxPage](https://github.com/ziguishian/MxPage) by 灵矩绘境. It uses the [MIT license](LICENSE) and retains compatibility with existing desktop data paths.
 
-Model list and connection checks retry timeouts up to five times. EvoLink can retry reads for an existing image task without submitting it again.
+Direct model requests allow up to 30 seconds to establish a connection. Model list and connection checks retry timeouts up to five times; generation with an uncertain outcome still requires approval to retry. EvoLink can retry reads for an existing image task without submitting it again.
 
 [Screenshots and walkthrough](docs/screenshots/README.md) · [Release notes](docs/releases/v0.4.2.md) · [Contributor guide](AGENTS.md) · [Documentation index](llms.txt)

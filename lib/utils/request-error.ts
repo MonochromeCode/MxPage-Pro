@@ -6,6 +6,14 @@ function providerHttpStatus(error: unknown) {
   return value?.status ?? value?.statusCode ?? Number(value?.message?.match(/^(?:HTTP\s+)?([45]\d\d)\b/i)?.[1] || 0);
 }
 
+const providerModelChannelMessage = "当前 API Key 所属分组没有为这个模型开放可用渠道。请让服务商为共享分析模型开通渠道，或使用已有的文本服务密钥。";
+
+export function isProviderModelChannelUnavailable(error: unknown) {
+  const value = error as { code?: string; message?: string } | null;
+  return value?.code === "PROVIDER_MODEL_CHANNEL_UNAVAILABLE" ||
+    (providerHttpStatus(error) === 503 && /无可用渠道|no available (?:channel|distributor)/i.test(value?.message || ""));
+}
+
 // Only an explicit 400 schema rejection proves that generation did not start.
 // Do not treat timeouts, response parse failures or other 4xx as safe to resend.
 export function isStructuredSchemaRejection(error: unknown) {
@@ -16,6 +24,7 @@ export function isStructuredSchemaRejection(error: unknown) {
 // Keep field-level business feedback, but never render SDK bodies, HTML or stacks.
 export function requestErrorMessage(error: unknown, fallback = "操作暂未完成，请稍后重试。已有结果不会被清除。") {
   const value = error as { code?: string; message?: string } | null;
+  if (isProviderModelChannelUnavailable(error)) return providerModelChannelMessage;
   if (value?.code === "PROVIDER_CREDENTIALS_MISSING" && error instanceof ApiRequestError && error.providerHost) return `此步骤需要 ${error.providerHost} 的 API Key，请在当前浏览器保存该服务的密钥后继续。`;
   if (value?.code === "PROVIDER_CREDENTIALS_MISSING") return "请在此浏览器的模型服务设置中填写并保存 API Key，然后继续当前步骤。";
   if (value?.code === "MODEL_REQUEST_TIMEOUT") return "模型响应超时，结果未确认。请先查调用记录；如果要重试，需确认可能再次计费。";
@@ -53,7 +62,9 @@ export async function readApiResponse<T = any>(response: Response): Promise<T> {
     : response.status === 502 || response.status === 503 || response.status === 504 ? "服务暂时无法响应，请先查看任务进度，避免重复提交。"
     : "服务返回的数据无法读取，请稍后刷新。已有结果不会被清除。";
   const provider = payload?.error?.code === "PROVIDER_CREDENTIALS_MISSING" ? payload.error.details : undefined;
-  throw new ApiRequestError(response.status, payload?.error?.code || "INVALID_RESPONSE", requestErrorMessage({ status: response.status, message: payload?.error?.message }, fallback), provider?.providerId, provider?.providerHost);
+  const code = payload?.error?.code || "INVALID_RESPONSE";
+  const displayError = code === "PROVIDER_MODEL_CHANNEL_UNAVAILABLE" ? { code } : { status: response.status, message: payload?.error?.message };
+  throw new ApiRequestError(response.status, code, requestErrorMessage(displayError, fallback), provider?.providerId, provider?.providerHost);
 }
 
 // Read-only polling may time out and reconnect. Mutations are never replayed here.

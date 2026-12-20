@@ -6,6 +6,7 @@ import { resolveImageModel, resolveImageProtocol, type ImageSettings } from "@/l
 import { generateEvoLinkImage } from "./evolink-image";
 import { closeAiDallEProfile } from "../closeai-catalog";
 import { isModelReadTimeout, retryModelRead, modelReadRetries } from "../read-retry";
+import { fetchProvider } from "../provider-fetch";
 
 import type {
   AiMonitorContext,
@@ -265,7 +266,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const requestBytes = typeof init?.body === "string" ? Buffer.byteLength(init.body) : 0;
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchProvider(url, {
         ...init,
         headers: {
           ...(typeof FormData !== "undefined" && init?.body instanceof FormData

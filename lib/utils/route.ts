@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 
 import { apiError, apiSuccess } from "@/lib/utils/api";
 import { networkErrorCode } from "./network-error";
-import { isStructuredSchemaRejection, requestErrorMessage } from "./request-error";
+import { isProviderModelChannelUnavailable, isStructuredSchemaRejection, requestErrorMessage } from "./request-error";
 
 export function ok<T>(data: T, init?: ResponseInit) {
   return NextResponse.json(apiSuccess(data), init);
@@ -14,6 +14,7 @@ export function fail(code: string, message: string, details?: unknown, status = 
 }
 
 function mapProviderError(error: Error) {
+  if (isProviderModelChannelUnavailable(error)) return { code: "PROVIDER_MODEL_CHANNEL_UNAVAILABLE", message: requestErrorMessage(error), status: 503 };
   if (isStructuredSchemaRejection(error)) return { code: "PROVIDER_SCHEMA_REJECTED", message: requestErrorMessage(error), status: 400 };
   const text = error.message.toLowerCase();
   const causeCode = networkErrorCode(error);

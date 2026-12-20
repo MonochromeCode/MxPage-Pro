@@ -66,6 +66,7 @@
     "sharp": "^0.35.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.0",
+    "undici": "^7.30.5",
     "zod": "^4.1.11",
     "zustand": "^5.0.8"
   },

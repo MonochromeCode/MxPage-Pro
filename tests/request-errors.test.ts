@@ -19,6 +19,15 @@ test("provider balance failures explain the required action without exposing pro
 });
 import { handleRouteError } from "../lib/utils/route";
 
+test("an upstream model channel rejection stays a 503 with actionable guidance", async () => {
+  const error = Object.assign(new Error("分组 image-sale 下模型 mock 无可用渠道（distributor） (request id: private-id)"), { status: 503 });
+  const response = handleRouteError(error);
+  assert.equal(response.status, 503);
+  await assert.rejects(readApiResponse(response), (error: unknown) => error instanceof ApiRequestError
+    && error.code === "PROVIDER_MODEL_CHANNEL_UNAVAILABLE" && /所属分组.*可用渠道/.test(error.message)
+    && !/private-id/.test(error.message));
+});
+
 test("HTML gateways, empty responses and corrupt JSON produce actionable feedback without parser errors", async () => {
   for (const response of [new Response("<html>nginx upstream secret</html>", { status: 502 }), new Response(null, { status: 204 }), new Response("{broken", { status: 200 })]) {
     await assert.rejects(readApiResponse(response), error => error instanceof ApiRequestError && /服务/.test(error.message) && !/nginx|secret|JSON|Unexpected|html/.test(error.message));

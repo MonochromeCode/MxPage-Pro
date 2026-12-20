@@ -63,6 +63,6 @@ npm run dev
 
 MxPage-Pro 是灵矩绘境开源项目 [MxPage](https://github.com/ziguishian/MxPage) 的独立维护分支，使用 [MIT 许可](LICENSE)，兼容已有桌面数据目录。
 
-读取模型列表和测试连接超时后，最多自动重试 5 次。EvoLink 可按原任务编号重查图片，不会重复生图。
+直连模型服务时，建立连接最多等待 30 秒。读取模型列表和测试连接超时后，最多自动重试 5 次；生成结果未确认时仍需人工确认才能重试。EvoLink 可按原任务编号重查图片，不会重复生图。
 
 [操作截图与视频](docs/screenshots/README.md) · [版本说明](docs/releases/v0.4.2.md) · [开发指南](AGENTS.md) · [文档索引](llms.txt)
